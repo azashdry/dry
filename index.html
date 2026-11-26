@@ -616,18 +616,34 @@ loadTools();
 })();
 
 /* ---------- University profile ---------- */
-const FACULTIES = ["Computing & IT", "Engineering", "Sciences", "Social Sciences", "Arts & Humanities", "Education", "Management Sciences", "Health Sciences", "Law", "Agriculture", "Other"];
+// ADUSTECH Wudil faculties and their departments
+const FAC_DEPTS = {
+  "Agriculture & Agricultural Technology": ["Agriculture", "Agricultural Economics & Extension", "Animal Science", "Crop Science", "Soil Science", "Food Science & Technology", "Forestry, Fisheries & Wildlife"],
+  "Computing & Mathematical Sciences": ["Computer Science", "Information & Communication Technology", "Mathematics", "Statistics"],
+  "Earth & Environmental Sciences": ["Architecture", "Environmental Science", "Geography", "Geology", "Urban & Regional Planning"],
+  "Engineering": ["Agricultural Engineering", "Automotive Engineering", "Civil Engineering", "Electrical Engineering", "Mechanical Engineering", "Mechatronics Engineering", "Water Resources & Environmental Engineering"],
+  "Science": ["Biochemistry", "Biology", "Chemistry", "Microbiology", "Physics", "Science Laboratory Technology"],
+  "Science & Technical Education": ["Agricultural Education", "Automobile Technology Education", "Building Technology Education", "Computer Science Education", "Education and Biology", "Education and Chemistry", "Education and Geography", "Education and Mathematics", "Education and Physics", "Electrical/Electronics Education", "Health Education", "Human Kinetics", "Integrated Science", "Library & Information Science", "Metalwork Technology Education", "Woodwork Technology Education"]
+};
+const FACULTIES = Object.keys(FAC_DEPTS);
+const ALL_DEPTS = [...new Set(Object.values(FAC_DEPTS).flat())].sort();
 const LEVELS = ["100 Level", "200 Level", "300 Level", "400 Level", "500 Level", "600 Level", "Postgraduate"];
 const MAT_TYPES = ["Past Question", "Lecture Notes", "Handout", "Textbook", "Other"];
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const fillSel = (id, first, arr) => { $(id).innerHTML = '<option value="">' + first + '</option>' + arr.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join(""); };
+const fillDept = (p, fac, val) => {
+  const list = fac ? (FAC_DEPTS[fac] || []) : [];
+  fillSel(p + "Dept", fac ? "Select department" : "Select faculty first", val && !list.includes(val) ? [...list, val] : list);
+  $(p + "Dept").value = val || "";
+};
 const profHtml = p => `<label for="${p}Uni">University / Institution</label><input id="${p}Uni" maxlength="80" autocomplete="organization">
   <label for="${p}Fac">Faculty</label><select id="${p}Fac"></select>
-  <label for="${p}Dept">Department</label><input id="${p}Dept" maxlength="80">
+  <label for="${p}Dept">Department</label><select id="${p}Dept"></select>
   <label for="${p}Lvl">Level</label><select id="${p}Lvl"></select>`;
 for (const [box, p] of [["profRow", "s"], ["profFields", "p"]]) {
   $(box).innerHTML = profHtml(p);
-  fillSel(p + "Fac", "Select faculty", FACULTIES); fillSel(p + "Lvl", "Select level", LEVELS);
+  fillSel(p + "Fac", "Select faculty", FACULTIES); fillSel(p + "Lvl", "Select level", LEVELS); fillDept(p, "", "");
+  $(p + "Fac").addEventListener("change", () => fillDept(p, $(p + "Fac").value, ""));
 }
 const readProf = p => ({ university: $(p + "Uni").value.trim(), faculty: $(p + "Fac").value, department: $(p + "Dept").value.trim(), level: $(p + "Lvl").value });
 let profile = null;
@@ -640,7 +656,7 @@ async function loadProfile(){
 }
 $("profBtn").addEventListener("click", () => {
   const p = profile || {};
-  $("pUni").value = p.university || ""; $("pFac").value = p.faculty || ""; $("pDept").value = p.department || ""; $("pLvl").value = p.level || "";
+  $("pUni").value = p.university || ""; $("pFac").value = p.faculty || ""; fillDept("p", $("pFac").value, p.department || ""); $("pLvl").value = p.level || "";
   $("profMsg").textContent = ""; $("profDialog").showModal();
 });
 $("closeProf").addEventListener("click", () => $("profDialog").close());

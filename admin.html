@@ -827,7 +827,17 @@ $("toolForm").addEventListener("submit", async e => {
 
 
 /* ---------- Campus: announcements, timetable, library (one generic editor) ---------- */
-const FACULTIES = ["Computing & IT", "Engineering", "Sciences", "Social Sciences", "Arts & Humanities", "Education", "Management Sciences", "Health Sciences", "Law", "Agriculture", "Other"];
+// ADUSTECH Wudil faculties and their departments
+const FAC_DEPTS = {
+  "Agriculture & Agricultural Technology": ["Agriculture", "Agricultural Economics & Extension", "Animal Science", "Crop Science", "Soil Science", "Food Science & Technology", "Forestry, Fisheries & Wildlife"],
+  "Computing & Mathematical Sciences": ["Computer Science", "Information & Communication Technology", "Mathematics", "Statistics"],
+  "Earth & Environmental Sciences": ["Architecture", "Environmental Science", "Geography", "Geology", "Urban & Regional Planning"],
+  "Engineering": ["Agricultural Engineering", "Automotive Engineering", "Civil Engineering", "Electrical Engineering", "Mechanical Engineering", "Mechatronics Engineering", "Water Resources & Environmental Engineering"],
+  "Science": ["Biochemistry", "Biology", "Chemistry", "Microbiology", "Physics", "Science Laboratory Technology"],
+  "Science & Technical Education": ["Agricultural Education", "Automobile Technology Education", "Building Technology Education", "Computer Science Education", "Education and Biology", "Education and Chemistry", "Education and Geography", "Education and Mathematics", "Education and Physics", "Electrical/Electronics Education", "Health Education", "Human Kinetics", "Integrated Science", "Library & Information Science", "Metalwork Technology Education", "Woodwork Technology Education"]
+};
+const FACULTIES = Object.keys(FAC_DEPTS);
+const ALL_DEPTS = [...new Set(Object.values(FAC_DEPTS).flat())].sort();
 const LEVELS = ["100 Level", "200 Level", "300 Level", "400 Level", "500 Level", "600 Level", "Postgraduate"];
 const MAT_TYPES = ["Past Question", "Lecture Notes", "Handout", "Textbook", "Other"];
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -848,7 +858,7 @@ const CRUD = {
     title: x => x.course, meta: x => [x.day, (x.start || "") + (x.end ? " - " + x.end : ""), x.venue, x.faculty, x.level].filter(Boolean).join(" · ") },
   materials: { add: "Add material", edit: "Edit material", empty: "No materials yet.",
     fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "type", l: "Type", t: "select", o: MAT_TYPES, req: 1 },
-      { k: "courseCode", l: "Course code (example: CSC 201)", t: "text" }, { k: "department", l: "Department", t: "text" }, FAC, LVL,
+      { k: "courseCode", l: "Course code (example: CSC 201)", t: "text" }, { k: "department", l: "Department", t: "select", o: ALL_DEPTS, blank: "-" }, FAC, LVL,
       { k: "session", l: "Session / year (example: 2024/2025)", t: "text" },
       { k: "pdfFile", l: "Upload a PDF file (max 5 MB)", t: "file" },
       { k: "url", l: "Or paste a file link (Google Drive, etc. - must start with https://)", t: "url" }, PUB],
@@ -879,12 +889,21 @@ function openCrud(key, item){
   $("crudFields").innerHTML = cfg.fields.map(f => {
     const id = "f_" + f.k, v = item ? item[f.k] : undefined;
     if (f.t === "check") return `<label class="check"><input type="checkbox" id="${id}" ${(item ? v : f.d) ? "checked" : ""}> ${f.l}</label>`;
-    if (f.t === "select") return `<label for="${id}">${f.l}</label><select id="${id}" ${f.req ? "required" : ""}>${f.req ? "" : `<option value="">${f.blank || "-"}</option>`}${f.o.map(o => `<option value="${esc(o)}" ${v === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    if (f.t === "select") return `<label for="${id}">${f.l}</label><select id="${id}" ${f.req ? "required" : ""}>${f.req ? "" : `<option value="">${f.blank || "-"}</option>`}${(v && !f.o.includes(v) ? [...f.o, v] : f.o).map(o => `<option value="${esc(o)}" ${v === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
     if (f.t === "file") return `<label for="${id}">${f.l}</label><input id="${id}" type="file" accept="application/pdf">` +
       (item?.pdfChunks > 0 ? `<div class="meta" style="margin-top:6px">Current file: ${esc(item.pdfName || "PDF")}</div>` : "");
     if (f.t === "textarea") return `<label for="${id}">${f.l}</label><textarea id="${id}" ${f.req ? "required" : ""}>${esc(v || "")}</textarea>`;
     return `<label for="${id}">${f.l}</label><input id="${id}" type="${f.t}" value="${esc(v || "")}" ${f.req ? "required" : ""}>`;
   }).join("");
+  const fe = $("f_faculty"), de = $("f_department");
+  if (fe && de) {
+    const sync = keep => {
+      const cur = keep ? de.value : "", list = fe.value ? (FAC_DEPTS[fe.value] || []) : ALL_DEPTS;
+      de.innerHTML = '<option value="">-</option>' + (cur && !list.includes(cur) ? [...list, cur] : list).map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+      de.value = cur;
+    };
+    fe.addEventListener("change", () => sync(false)); sync(true);
+  }
   $("crudDialog").showModal();
 }
 for (const key of Object.keys(CRUD)) {
