@@ -842,23 +842,24 @@ const LEVELS = ["100 Level", "200 Level", "300 Level", "400 Level", "500 Level",
 const MAT_TYPES = ["Past Question", "Lecture Notes", "Handout", "Textbook", "Other"];
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const FAC = { k: "faculty", l: "Faculty (empty = everyone)", t: "select", o: FACULTIES, blank: "Everyone" };
+const DEP = { k: "department", l: "Department (empty = everyone)", t: "select", o: ALL_DEPTS, blank: "Everyone" };
 const LVL = { k: "level", l: "Level (empty = everyone)", t: "select", o: LEVELS, blank: "Everyone" };
 const PUB = { k: "published", l: "Published (visible to students)", t: "check", d: true };
 const CRUD = {
   announcements: { add: "Add announcement", edit: "Edit announcement", empty: "No announcements yet.",
-    fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "body", l: "Message", t: "textarea", req: 1 }, FAC, LVL,
+    fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "body", l: "Message", t: "textarea", req: 1 }, FAC, DEP, LVL,
       { k: "pinned", l: "Pin to top", t: "check" }, PUB],
     sort: (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0),
-    title: x => x.title, meta: x => [x.faculty || "All faculties", x.level || "All levels"].join(" · ") },
+    title: x => x.title, meta: x => [x.faculty || "All faculties", x.department, x.level || "All levels"].filter(Boolean).join(" · ") },
   schedule: { add: "Add lecture", edit: "Edit lecture", empty: "No lectures yet.",
     fields: [{ k: "course", l: "Course (example: CSC 201 Data Structures)", t: "text", req: 1 }, { k: "day", l: "Day", t: "select", o: DAYS, req: 1 },
       { k: "start", l: "Starts", t: "time", req: 1 }, { k: "end", l: "Ends", t: "time" }, { k: "venue", l: "Venue", t: "text" },
-      { k: "lecturer", l: "Lecturer", t: "text" }, FAC, LVL, { k: "note", l: "Note (optional)", t: "text" }, PUB],
+      { k: "lecturer", l: "Lecturer", t: "text" }, FAC, DEP, LVL, { k: "note", l: "Note (optional)", t: "text" }, PUB],
     sort: (a, b) => (DAYS.indexOf(a.day) - DAYS.indexOf(b.day)) || (a.start || "").localeCompare(b.start || ""),
-    title: x => x.course, meta: x => [x.day, (x.start || "") + (x.end ? " - " + x.end : ""), x.venue, x.faculty, x.level].filter(Boolean).join(" · ") },
+    title: x => x.course, meta: x => [x.day, (x.start || "") + (x.end ? " - " + x.end : ""), x.venue, x.faculty, x.department, x.level].filter(Boolean).join(" · ") },
   materials: { add: "Add material", edit: "Edit material", empty: "No materials yet.",
     fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "type", l: "Type", t: "select", o: MAT_TYPES, req: 1 },
-      { k: "courseCode", l: "Course code (example: CSC 201)", t: "text" }, { k: "department", l: "Department", t: "select", o: ALL_DEPTS, blank: "-" }, FAC, LVL,
+      { k: "courseCode", l: "Course code (example: CSC 201)", t: "text" }, FAC, { ...DEP, l: "Department" }, LVL,
       { k: "session", l: "Session / year (example: 2024/2025)", t: "text" },
       { k: "pdfFile", l: "Upload a PDF file (max 5 MB)", t: "file" },
       { k: "url", l: "Or paste a file link (Google Drive, etc. - must start with https://)", t: "url" }, PUB],

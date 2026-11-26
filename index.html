@@ -140,7 +140,7 @@
 
   <section id="updates">
     <h2>Campus Updates</h2>
-    <div class="bar"><select id="upFac" aria-label="Faculty"></select><select id="upLvl" aria-label="Level"></select></div>
+    <div class="bar"><select id="upFac" aria-label="Faculty"></select><select id="upDept" aria-label="Department"></select><select id="upLvl" aria-label="Level"></select></div>
     <h3 class="sub">Announcements</h3>
     <div class="grid" id="annGrid" style="padding-bottom:10px"><div class="empty">Loading...</div></div>
     <h3 class="sub">Lecture timetable</h3>
@@ -154,6 +154,7 @@
       <input id="libQ" placeholder="Search title, course code or department">
       <select id="libType" aria-label="Type"></select>
       <select id="libFac" aria-label="Faculty"></select>
+      <select id="libDept" aria-label="Department"></select>
       <select id="libLvl" aria-label="Level"></select>
     </div>
     <div class="grid" id="libGrid"><div class="empty">Loading...</div></div>
@@ -652,6 +653,7 @@ async function loadProfile(){
   if (me) { try { const s = await getDoc(doc(db, "users", me.uid)); if (s.exists()) profile = s.data(); } catch (e) {} }
   $("upFac").value = profile?.faculty || ""; $("upLvl").value = profile?.level || "";
   $("libFac").value = profile?.faculty || ""; $("libLvl").value = profile?.level || "";
+  fillDeptF("upDept", $("upFac").value, profile?.department || ""); fillDeptF("libDept", $("libFac").value, profile?.department || "");
   renderUpdates(); renderLibrary();
 }
 $("profBtn").addEventListener("click", () => {
@@ -667,6 +669,7 @@ $("profSave").addEventListener("click", async () => {
     await setDoc(doc(db, "users", me.uid), { ...data, updatedAt: serverTimestamp() }, { merge: true });
     profile = { ...(profile || {}), ...data };
     $("upFac").value = data.faculty; $("upLvl").value = data.level; $("libFac").value = data.faculty; $("libLvl").value = data.level;
+    fillDeptF("upDept", data.faculty, data.department); fillDeptF("libDept", data.faculty, data.department);
     renderUpdates(); renderLibrary();
     $("profMsg").style.color = "var(--green)"; $("profMsg").textContent = "Profile saved";
   } catch (err) { $("profMsg").style.color = "var(--red)"; $("profMsg").textContent = "Could not save: " + err.message; }
@@ -675,9 +678,10 @@ $("profSave").addEventListener("click", async () => {
 
 /* ---------- Campus: announcements, timetable, library ---------- */
 let anns = [], sched = [], mats = [];
-const matchT = (it, fac, lvl) => (!fac || !it.faculty || it.faculty === fac) && (!lvl || !it.level || it.level === lvl);
+const matchT = (it, fac, lvl, dep) => (!fac || !it.faculty || it.faculty === fac) && (!dep || !it.department || it.department === dep) && (!lvl || !it.level || it.level === lvl);
 const fmtDay = ts => ts?.seconds ? new Date(ts.seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
-fillSel("upFac", "All faculties", FACULTIES); fillSel("upLvl", "All levels", LEVELS);
+const fillDeptF = (id, fac, val) => { const l = fac ? (FAC_DEPTS[fac] || []) : ALL_DEPTS; fillSel(id, "All departments", val && !l.includes(val) ? [...l, val] : l); $(id).value = val || ""; };
+fillSel("upFac", "All faculties", FACULTIES); fillSel("upLvl", "All levels", LEVELS); fillDeptF("upDept", "", ""); fillDeptF("libDept", "", "");
 fillSel("libFac", "All faculties", FACULTIES); fillSel("libLvl", "All levels", LEVELS); fillSel("libType", "All types", MAT_TYPES);
 async function loadCampus(){
   const pub = c => getDocs(query(collection(db, c), where("published", "==", true)));
@@ -687,22 +691,22 @@ async function loadCampus(){
   renderUpdates(); renderLibrary();
 }
 function renderUpdates(){
-  const fac = $("upFac").value, lvl = $("upLvl").value;
+  const fac = $("upFac").value, lvl = $("upLvl").value, dep = $("upDept").value;
   if (anns === null) $("annGrid").innerHTML = '<div class="empty">Could not load updates.</div>';
   else {
-    const rows = anns.filter(x => matchT(x, fac, lvl))
+    const rows = anns.filter(x => matchT(x, fac, lvl, dep))
       .sort((x, y) => (!!y.pinned - !!x.pinned) || ((y.createdAt?.seconds || 0) - (x.createdAt?.seconds || 0)));
     $("annGrid").innerHTML = rows.length ? rows.map(x => `<article class="card"><div class="b">
       <h3>${esc(x.title)}</h3><div class="meta">${esc(fmtDay(x.createdAt))}</div>
       <p class="desc body">${esc(x.body)}</p>
       ${x.pinned ? '<span class="tag" style="color:var(--blue);border-color:var(--blue)">Pinned</span>' : ""}
-      ${x.faculty ? `<span class="tag">${esc(x.faculty)}</span>` : ""}${x.level ? `<span class="tag">${esc(x.level)}</span>` : ""}
+      ${x.faculty ? `<span class="tag">${esc(x.faculty)}</span>` : ""}${x.department ? `<span class="tag">${esc(x.department)}</span>` : ""}${x.level ? `<span class="tag">${esc(x.level)}</span>` : ""}
     </div></article>`).join("") : '<div class="empty">No announcements yet.</div>';
   }
   const bx = $("schBox").firstElementChild;
   if (sched === null) { bx.innerHTML = '<div class="empty">Could not load the timetable.</div>'; return; }
   const today = DAYS[(new Date().getDay() + 6) % 7];
-  const rows = sched.filter(x => matchT(x, fac, lvl));
+  const rows = sched.filter(x => matchT(x, fac, lvl, dep));
   bx.innerHTML = DAYS.map(d => {
     const it = rows.filter(x => x.day === d).sort((x, y) => (x.start || "").localeCompare(y.start || ""));
     if (!it.length) return "";
@@ -713,8 +717,8 @@ function renderUpdates(){
 }
 function renderLibrary(){
   if (mats === null) { $("libGrid").innerHTML = '<div class="empty">Could not load the library.</div>'; return; }
-  const q = $("libQ").value.trim().toLowerCase(), ty = $("libType").value, fac = $("libFac").value, lvl = $("libLvl").value;
-  const rows = mats.filter(x => matchT(x, fac, lvl) && (!ty || x.type === ty) &&
+  const q = $("libQ").value.trim().toLowerCase(), ty = $("libType").value, fac = $("libFac").value, lvl = $("libLvl").value, dep = $("libDept").value;
+  const rows = mats.filter(x => matchT(x, fac, lvl, dep) && (!ty || x.type === ty) &&
     (!q || [x.title, x.courseCode, x.department].some(v => (v || "").toLowerCase().includes(q))))
     .sort((x, y) => (x.title || "").localeCompare(y.title || ""));
   $("libGrid").innerHTML = rows.length ? rows.map(x => {
@@ -743,8 +747,10 @@ $("libGrid").addEventListener("click", async e => {
     slot.insertAdjacentHTML("beforeend", '<div class="meta" style="color:var(--red);margin-top:6px">Could not load PDF: ' + esc(err.message) + '</div>');
   }
 });
-["upFac", "upLvl"].forEach(i => $(i).addEventListener("change", renderUpdates));
-["libQ", "libType", "libFac", "libLvl"].forEach(i => $(i).addEventListener(i === "libQ" ? "input" : "change", renderLibrary));
+$("upFac").addEventListener("change", () => fillDeptF("upDept", $("upFac").value, ""));
+$("libFac").addEventListener("change", () => fillDeptF("libDept", $("libFac").value, ""));
+["upFac", "upDept", "upLvl"].forEach(i => $(i).addEventListener("change", renderUpdates));
+["libQ", "libType", "libFac", "libDept", "libLvl"].forEach(i => $(i).addEventListener(i === "libQ" ? "input" : "change", renderLibrary));
 loadCampus();
 
 /* ---------- Quizzes (after the lessons of a course) ---------- */

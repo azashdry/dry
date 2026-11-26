@@ -176,6 +176,8 @@ const D = {
   "Faculty": "Faculty",
   "Department": "Sashe (Department)",
   "Select faculty": "Zaɓi faculty",
+  "All departments": "Duk departments",
+  "Department (empty = everyone)": "Department (a bar fanko = kowa)",
   "Select department": "Zaɓi sashe (department)",
   "Select faculty first": "Fara zaɓar faculty",
   "Select level": "Zaɓi mataki",
