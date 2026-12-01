@@ -129,7 +129,7 @@
   <section id="tab-courses" hidden>
     <div class="bar">
       <h2>Courses</h2>
-      <button id="addCourseBtn">Add course</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" id="catBtn">Manage categories</button><button id="addCourseBtn">Add course</button></div>
     </div>
     <div class="list" id="courseList"></div>
   </section>
@@ -233,10 +233,7 @@
     <div class="two">
       <div>
         <label for="cCategory">Category</label>
-        <select id="cCategory">
-          <option value="AI &amp; ML">AI &amp; ML</option><option value="Python">Python</option>
-          <option value="Data Science">Data Science</option><option value="Computer Science">Computer Science</option><option value="Engineering">Engineering</option><option value="Sciences">Sciences</option><option value="General">General</option>
-        </select>
+        <select id="cCategory"></select>
       </div>
       <div>
         <label for="cLevel">Level</label>
@@ -315,6 +312,17 @@
       <button type="submit" id="toolSave">Save tool</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="catDialog">
+  <h2 style="margin-top:0">Categories</h2>
+  <div class="meta">Categories appear in the course form and in the course filter for students.</div>
+  <div class="list" id="catList" style="margin-top:12px"></div>
+  <div style="display:flex;gap:8px;margin-top:14px">
+    <input id="catNew" placeholder="New category name" maxlength="40" style="flex:1">
+    <button type="button" id="catAdd">Add</button>
+  </div>
+  <div class="foot"><button type="button" class="ghost" id="catClose">Close</button></div>
 </dialog>
 
 <dialog id="crudDialog">
@@ -448,7 +456,7 @@ function applyRole(role){
   document.querySelectorAll("nav button").forEach(b => { b.hidden = !allowed.includes(b.dataset.tab); });
   $("addCourseBtn").hidden = !allowed.includes("courses");
   if (allowed.includes("overview")) loadOverview();
-  if (allowed.includes("courses")) loadCourses();
+  if (allowed.includes("courses")) { loadCats(); loadCourses(); }
   if (allowed.includes("users")) loadUsers();
   if (allowed.includes("campus")) { loadCrud("announcements"); loadCrud("schedule"); }
   if (allowed.includes("library")) loadCrud("materials");
@@ -578,7 +586,7 @@ function openForm(c){
   $("cTitle").value = c?.title || "";
   $("cInstructor").value = c?.instructor || "";
   $("cDesc").value = c?.description || "";
-  $("cCategory").value = c?.category || "AI & ML";
+  fillCatSelect(c?.category || catList[0]);
   $("cLevel").value = c?.level || "Beginner";
   $("cImage").value = c?.imageUrl || "";
   $("cImageStatus").textContent = "";
@@ -590,6 +598,56 @@ function openForm(c){
   $("courseDialog").showModal();
 }
 $("addCourseBtn").addEventListener("click", () => openForm(null));
+
+/* ---------- Categories (added by admin) ---------- */
+const DEFAULT_CATS = ["AI & ML", "Python", "Data Science", "Computer Science", "Engineering", "Sciences", "General"];
+let catDocs = [], catList = DEFAULT_CATS.slice();
+function fillCatSelect(val){
+  const names = val && !catList.includes(val) ? [...catList, val] : catList;
+  $("cCategory").innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  if (val) $("cCategory").value = val;
+}
+function renderCatDialog(){
+  $("catList").innerHTML = catDocs.length ? catDocs.map(c => `<div class="item" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <b>${esc(c.name)}</b><button class="danger" data-del="${esc(c.id)}">Delete</button></div>`).join("")
+    : '<div class="empty">No categories yet. The default list is being used.<br><br><button type="button" id="catSeed">Add the default categories</button></div>';
+}
+async function loadCats(){
+  try {
+    const snap = await getDocs(collection(db, "categories"));
+    catDocs = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((x, y) => (x.order || 0) - (y.order || 0) || String(x.name).localeCompare(String(y.name)));
+  } catch (e) { catDocs = []; }
+  catList = catDocs.length ? catDocs.map(c => c.name) : DEFAULT_CATS.slice();
+  fillCatSelect($("cCategory").value); renderCatDialog();
+}
+$("catBtn").addEventListener("click", () => { renderCatDialog(); $("catDialog").showModal(); });
+$("catClose").addEventListener("click", () => $("catDialog").close());
+async function addCat(name){
+  name = name.trim();
+  if (!name) return false;
+  if (catList.some(n => n.toLowerCase() === name.toLowerCase()) && catDocs.length) { toast("This category already exists."); return false; }
+  await addDoc(collection(db, "categories"), { name, order: catDocs.length + 1, createdAt: serverTimestamp() });
+  return true;
+}
+$("catAdd").addEventListener("click", async () => {
+  try { if (await addCat($("catNew").value)) { $("catNew").value = ""; toast("Category added"); await loadCats(); } }
+  catch (err) { toast("Error: " + err.message); }
+});
+$("catNew").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("catAdd").click(); } });
+$("catList").addEventListener("click", async e => {
+  try {
+    if (e.target.closest("#catSeed")) {
+      for (const n of DEFAULT_CATS) await addDoc(collection(db, "categories"), { name: n, order: DEFAULT_CATS.indexOf(n) + 1, createdAt: serverTimestamp() });
+      toast("Category added"); await loadCats(); return;
+    }
+    const b = e.target.closest("button[data-del]"); if (!b) return;
+    const c = catDocs.find(x => x.id === b.dataset.del);
+    if (c && confirm(tr("Delete") + ' "' + c.name + '"? ' + tr("This cannot be undone.") + "\n(Courses that already use it keep their category.)")) {
+      await deleteDoc(doc(db, "categories", c.id)); toast("Deleted"); await loadCats();
+    }
+  } catch (err) { toast("Error: " + err.message); }
+});
 $("cancelBtn").addEventListener("click", () => $("courseDialog").close());
 $("cFree").addEventListener("change", () => { $("priceRow").hidden = $("cFree").checked; });
 
