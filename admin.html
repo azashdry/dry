@@ -358,6 +358,7 @@
     <label for="zPass">Pass mark (%)</label>
     <input id="zPass" type="number" min="1" max="100" value="50">
     <label class="check"><input type="checkbox" id="zPub" checked> Published (visible to enrolled students)</label>
+    <label class="check"><input type="checkbox" id="zRetry"> Allow students to retake (if off: one attempt only, no changes after submit)</label>
     <div id="zQs"></div>
     <div class="foot" style="justify-content:flex-start"><button type="button" class="ghost" id="zAddQ">Add question</button></div>
     <div class="foot">
@@ -714,10 +715,20 @@ function renderUsers(){
       <div class="meta">${esc(u.email || "")}</div>
       ${[u.university, u.faculty, u.department, u.level].some(Boolean) ? `<div class="meta">${[u.university, u.faculty, u.department, u.level].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
       <span class="tag">${esc(u.role || "student")}</span>
+      ${[u.university, u.faculty, u.department, u.level].some(Boolean) ? `<div class="actions" style="margin-top:12px"><button class="ghost" data-reset="${esc(u.id)}">Reset profile</button></div>` : ""}
     </div>`).join("")
     : '<div class="empty">' + (users.length ? "No users match your search." : "No users yet. They will appear here after they sign up.") + '</div>';
 }
 $("userSearch").addEventListener("input", renderUsers);
+$("userList").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-reset]"); if (!b) return;
+  const u = users.find(x => x.id === b.dataset.reset); if (!u) return;
+  if (!confirm("Reset the university, faculty, department and level of " + (u.name || u.email || "this student") + "? They will be able to choose again.")) return;
+  try {
+    await updateDoc(doc(db, "users", u.id), { university: "", faculty: "", department: "", level: "", updatedAt: serverTimestamp() });
+    toast("Profile reset"); loadUsers();
+  } catch (err) { toast("Error: " + err.message); }
+});
 /* ---------- Lessons ---------- */
 let lessonCourse = null, lessons = [], editingLesson = null;
 // Two PDFs per lesson. Chunks live in lessons/{id}/pdf_ha and pdf_en; the old single PDF used "pdf".
@@ -903,9 +914,10 @@ const FAC_DEPTS = {
   "Earth & Environmental Sciences": ["Architecture", "Environmental Science", "Geography", "Geology", "Urban & Regional Planning"],
   "Engineering": ["Agricultural Engineering", "Automotive Engineering", "Civil Engineering", "Electrical Engineering", "Mechanical Engineering", "Mechatronics Engineering", "Water Resources & Environmental Engineering"],
   "Science": ["Biochemistry", "Biology", "Chemistry", "Microbiology", "Physics", "Science Laboratory Technology"],
-  "Science & Technical Education": ["Agricultural Education", "Automobile Technology Education", "Building Technology Education", "Computer Science Education", "Education and Biology", "Education and Chemistry", "Education and Geography", "Education and Mathematics", "Education and Physics", "Electrical/Electronics Education", "Health Education", "Human Kinetics", "Integrated Science", "Library & Information Science", "Metalwork Technology Education", "Woodwork Technology Education"]
+  "Science and Technology Education": ["Agricultural Education", "Automobile Technology Education", "Building Technology Education", "Computer Science Education", "Education and Biology", "Education and Chemistry", "Education and Geography", "Education and Mathematics", "Education and Physics", "Electrical/Electronics Education", "Health Education", "Human Kinetics", "Integrated Science", "Library & Information Science", "Metalwork Technology Education", "Woodwork Technology Education"]
 };
 const FACULTIES = Object.keys(FAC_DEPTS);
+const FAC_ALIAS = { "Science & Technical Education": "Science and Technology Education" };
 const ALL_DEPTS = [...new Set(Object.values(FAC_DEPTS).flat())].sort();
 const LEVELS = ["100 Level", "200 Level", "300 Level", "400 Level", "500 Level", "600 Level", "Postgraduate"];
 const MAT_TYPES = ["Past Question", "Lecture Notes", "Handout", "Textbook", "Other"];
@@ -941,7 +953,7 @@ async function loadCrud(key){
   const box = $("list-" + key), cfg = CRUD[key];
   try {
     const snap = await getDocs(collection(db, key));
-    crudData[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort(cfg.sort);
+    crudData[key] = snap.docs.map(d => { const x = { id: d.id, ...d.data() }; if (x.faculty) x.faculty = FAC_ALIAS[x.faculty] || x.faculty; return x; }).sort(cfg.sort);
     box.innerHTML = crudData[key].map(x => `<div class="item"><h3>${esc(cfg.title(x))}</h3>
       <div class="meta">${esc(cfg.meta(x))}</div>
       <span class="tag ${x.published ? "live" : "draft"}">${x.published ? "Published" : "Draft"}</span>
@@ -1039,7 +1051,7 @@ const qBlock = (q = {}) => {
 function resetQuizForm(q){
   editingQuiz = q ? q.id : null;
   $("quizFormTitle").textContent = q ? "Edit quiz" : "Add quiz";
-  $("zTitle").value = q?.title || ""; $("zPass").value = q?.passMark || 50; $("zPub").checked = q ? !!q.published : true;
+  $("zTitle").value = q?.title || ""; $("zPass").value = q?.passMark || 50; $("zPub").checked = q ? !!q.published : true; $("zRetry").checked = !!q?.allowRetry;
   $("zQs").innerHTML = (q?.questions?.length ? q.questions : [{}]).map(qBlock).join("");
 }
 async function loadQuizList(){
@@ -1054,7 +1066,7 @@ async function loadQuizList(){
       } catch { return null; }
     }));
     box.innerHTML = quizzes.map((q, i) => `<div class="item"><h3>${esc(q.title)}</h3>
-      <div class="meta">Questions: ${(q.questions || []).length} · Pass mark: ${esc(q.passMark || 50)}%${stats[i] ? " · Students: " + stats[i].n + " · Passed: " + stats[i].p : ""}</div>
+      <div class="meta">Questions: ${(q.questions || []).length} · Pass mark: ${esc(q.passMark || 50)}% · ${q.allowRetry ? "Retake allowed" : "One attempt only"}${stats[i] ? " · Students: " + stats[i].n + " · Passed: " + stats[i].p : ""}</div>
       <span class="tag ${q.published ? "live" : "draft"}">${q.published ? "Published" : "Draft"}</span>
       <div class="actions" style="margin-top:12px">
         <button class="ghost" data-act="results" data-id="${esc(q.id)}">Results</button>
@@ -1135,7 +1147,7 @@ $("quizForm").addEventListener("submit", async e => {
   }
   if (!questions.length) { toast("Add at least one question."); return; }
   const data = { courseId: quizCourse.id, courseTitle: quizCourse.title, title: $("zTitle").value.trim(),
-    passMark: Math.min(100, Math.max(1, Number($("zPass").value) || 50)), published: $("zPub").checked, questions, updatedAt: serverTimestamp() };
+    passMark: Math.min(100, Math.max(1, Number($("zPass").value) || 50)), published: $("zPub").checked, allowRetry: $("zRetry").checked, questions, updatedAt: serverTimestamp() };
   $("zSave").disabled = true;
   try {
     if (editingQuiz) await updateDoc(doc(db, "quizzes", editingQuiz), data);

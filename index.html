@@ -200,6 +200,7 @@
   <button class="close" id="closeProf" aria-label="Close">&times;</button>
   <h2 style="margin-top:0">My Profile</h2>
   <div id="profFields"></div>
+  <div id="profNote" class="meta" hidden style="margin-top:14px">Details you have already saved are locked and cannot be changed. If you made a mistake, please contact an administrator.</div>
   <button id="profSave" style="width:100%;margin-top:18px;padding:13px">Save profile</button>
   <div id="profMsg" class="meta" style="margin-top:10px"></div>
 </dialog>
@@ -639,9 +640,11 @@ const FAC_DEPTS = {
   "Earth & Environmental Sciences": ["Architecture", "Environmental Science", "Geography", "Geology", "Urban & Regional Planning"],
   "Engineering": ["Agricultural Engineering", "Automotive Engineering", "Civil Engineering", "Electrical Engineering", "Mechanical Engineering", "Mechatronics Engineering", "Water Resources & Environmental Engineering"],
   "Science": ["Biochemistry", "Biology", "Chemistry", "Microbiology", "Physics", "Science Laboratory Technology"],
-  "Science & Technical Education": ["Agricultural Education", "Automobile Technology Education", "Building Technology Education", "Computer Science Education", "Education and Biology", "Education and Chemistry", "Education and Geography", "Education and Mathematics", "Education and Physics", "Electrical/Electronics Education", "Health Education", "Human Kinetics", "Integrated Science", "Library & Information Science", "Metalwork Technology Education", "Woodwork Technology Education"]
+  "Science and Technology Education": ["Agricultural Education", "Automobile Technology Education", "Building Technology Education", "Computer Science Education", "Education and Biology", "Education and Chemistry", "Education and Geography", "Education and Mathematics", "Education and Physics", "Electrical/Electronics Education", "Health Education", "Human Kinetics", "Integrated Science", "Library & Information Science", "Metalwork Technology Education", "Woodwork Technology Education"]
 };
 const FACULTIES = Object.keys(FAC_DEPTS);
+const FAC_ALIAS = { "Science & Technical Education": "Science and Technology Education" };
+const normFac = f => FAC_ALIAS[f] || f;
 const ALL_DEPTS = [...new Set(Object.values(FAC_DEPTS).flat())].sort();
 const LEVELS = ["100 Level", "200 Level", "300 Level", "400 Level", "500 Level", "600 Level", "Postgraduate"];
 const MAT_TYPES = ["Past Question", "Lecture Notes", "Handout", "Textbook", "Other"];
@@ -661,11 +664,12 @@ for (const [box, p] of [["profRow", "s"], ["profFields", "p"]]) {
   fillSel(p + "Fac", "Select faculty", FACULTIES); fillSel(p + "Lvl", "Select level", LEVELS); fillDept(p, "", "");
   $(p + "Fac").addEventListener("change", () => fillDept(p, $(p + "Fac").value, ""));
 }
+$("profRow").insertAdjacentHTML("beforeend", '<div class="meta" style="margin-top:8px">Choose carefully: after you submit, your university, faculty, department and level cannot be changed.</div>');
 const readProf = p => ({ university: $(p + "Uni").value.trim(), faculty: $(p + "Fac").value, department: $(p + "Dept").value.trim(), level: $(p + "Lvl").value });
 let profile = null;
 async function loadProfile(){
   profile = null;
-  if (me) { try { const s = await getDoc(doc(db, "users", me.uid)); if (s.exists()) profile = s.data(); } catch (e) {} }
+  if (me) { try { const s = await getDoc(doc(db, "users", me.uid)); if (s.exists()) { profile = s.data(); if (profile.faculty) profile.faculty = normFac(profile.faculty); } } catch (e) {} }
   $("upFac").value = profile?.faculty || ""; $("upLvl").value = profile?.level || "";
   $("libFac").value = profile?.faculty || ""; $("libLvl").value = profile?.level || "";
   fillDeptF("upDept", $("upFac").value, profile?.department || ""); fillDeptF("libDept", $("libFac").value, profile?.department || "");
@@ -674,18 +678,29 @@ async function loadProfile(){
 $("profBtn").addEventListener("click", () => {
   const p = profile || {};
   $("pUni").value = p.university || ""; $("pFac").value = p.faculty || ""; fillDept("p", $("pFac").value, p.department || ""); $("pLvl").value = p.level || "";
+  applyProfLock();
   $("profMsg").textContent = ""; $("profDialog").showModal();
 });
+const PROF_KEYS = [["university", "Uni"], ["faculty", "Fac"], ["department", "Dept"], ["level", "Lvl"]];
+const isSet = v => !!(v && String(v).trim());
+function applyProfLock(){
+  const p = profile || {}; let locked = 0;
+  for (const [k, suf] of PROF_KEYS) { const l = isSet(p[k]); $("p" + suf).disabled = l; if (l) locked++; }
+  $("profSave").hidden = locked === PROF_KEYS.length; $("profNote").hidden = locked === 0;
+}
 $("closeProf").addEventListener("click", () => $("profDialog").close());
 $("profSave").addEventListener("click", async () => {
   const b = $("profSave"); b.disabled = true;
   try {
-    const data = readProf("p");
+    const all = readProf("p"), data = {};
+    for (const [k] of PROF_KEYS) if (!isSet(profile?.[k])) data[k] = all[k];
+    if (Object.values(data).some(isSet) && !confirm("After you save, these details cannot be changed. Continue?\nBayan ka ajiye, ba za a iya canza bayanan nan ba. Ci gaba?")) { b.disabled = false; return; }
     await setDoc(doc(db, "users", me.uid), { ...data, updatedAt: serverTimestamp() }, { merge: true });
     profile = { ...(profile || {}), ...data };
-    $("upFac").value = data.faculty; $("upLvl").value = data.level; $("libFac").value = data.faculty; $("libLvl").value = data.level;
-    fillDeptF("upDept", data.faculty, data.department); fillDeptF("libDept", data.faculty, data.department);
-    renderUpdates(); renderLibrary();
+    const pf = profile;
+    $("upFac").value = pf.faculty || ""; $("upLvl").value = pf.level || ""; $("libFac").value = pf.faculty || ""; $("libLvl").value = pf.level || "";
+    fillDeptF("upDept", pf.faculty || "", pf.department || ""); fillDeptF("libDept", pf.faculty || "", pf.department || "");
+    renderUpdates(); renderLibrary(); applyProfLock();
     $("profMsg").style.color = "var(--green)"; $("profMsg").textContent = "Profile saved";
   } catch (err) { $("profMsg").style.color = "var(--red)"; $("profMsg").textContent = "Could not save: " + err.message; }
   b.disabled = false;
@@ -693,7 +708,7 @@ $("profSave").addEventListener("click", async () => {
 
 /* ---------- Campus: announcements, timetable, library ---------- */
 let anns = [], sched = [], mats = [];
-const matchT = (it, fac, lvl, dep) => (!fac || !it.faculty || it.faculty === fac) && (!dep || !it.department || it.department === dep) && (!lvl || !it.level || it.level === lvl);
+const matchT = (it, fac, lvl, dep) => (!fac || !it.faculty || normFac(it.faculty) === fac) && (!dep || !it.department || it.department === dep) && (!lvl || !it.level || it.level === lvl);
 const fmtDay = ts => ts?.seconds ? new Date(ts.seconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
 const fillDeptF = (id, fac, val) => { const l = fac ? (FAC_DEPTS[fac] || []) : ALL_DEPTS; fillSel(id, "All departments", val && !l.includes(val) ? [...l, val] : l); $(id).value = val || ""; };
 fillSel("upFac", "All faculties", FACULTIES); fillSel("upLvl", "All levels", LEVELS); fillDeptF("upDept", "", ""); fillDeptF("libDept", "", "");
@@ -769,6 +784,22 @@ $("libFac").addEventListener("change", () => fillDeptF("libDept", $("libFac").va
 loadCampus();
 
 /* ---------- Quizzes (after the lessons of a course) ---------- */
+function quizReview(q, picks){
+  return q.questions.map((x, n) => `<div class="qq">${n + 1}. ${esc(x.q)}</div>` +
+    (x.options || []).map((o, i) => `<div class="opt ${i === x.answer ? "ok" : (i === picks[n] ? "bad" : "")}"><span>${i === x.answer ? "✓ " : (i === picks[n] ? "✗ " : "")}${esc(o)}</span></div>`).join("") +
+    (x.explain ? `<div class="meta" style="margin-top:6px">${esc(x.explain)}</div>` : "")).join("");
+}
+function showQuizResult(q, pct, picks, saveErr){
+  const box = $("vQuiz"), pass = q.passMark || 50, total = q.questions.length;
+  const score = Array.isArray(picks) ? picks.filter((p, n) => p === q.questions[n].answer).length : null;
+  box.innerHTML = `<h3 style="margin:24px 0 4px">${esc(q.title)}</h3>
+    <div style="font-size:1.6rem;font-weight:700;color:${pct >= pass ? "var(--green)" : "var(--red)"}">${pct}%</div>
+    <div class="meta">${score !== null ? "Score: " + score + "/" + total + " · " : ""}${pct >= pass ? "Passed" : "Not passed yet"}</div>
+    ${saveErr ? `<div class="meta" style="color:var(--red)">Could not save your result: ${esc(saveErr)}</div>` : ""}` +
+    (Array.isArray(picks) ? quizReview(q, picks) : "") +
+    '<button type="button" id="qBack2" style="margin-top:18px">Back to quizzes</button>';
+  $("qBack2").onclick = () => loadQuizzes(current);
+}
 async function loadQuizzes(c){
   const box = $("vQuiz");
   try {
@@ -781,17 +812,19 @@ async function loadQuizzes(c){
     await Promise.all(qs.map(async q => { try { const r = await getDoc(doc(db, "quizResults", me.uid + "_" + q.id)); if (r.exists()) res[q.id] = r.data(); } catch (e) {} }));
     box._qs = qs; box._res = res;
     box.innerHTML = '<h3 style="margin:24px 0 4px">Quizzes</h3>' + qs.map(q => {
-      const r = res[q.id], pass = q.passMark || 50;
+      const r = res[q.id], pass = q.passMark || 50, locked = !!r && !q.allowRetry;
       return `<div class="qbox"><b>${esc(q.title)}</b>
         <div class="meta" style="margin-top:4px">Questions: ${q.questions.length} · Pass mark: ${pass}%</div>
         ${r ? `<div style="margin-top:8px"><span class="tag ${r.passed ? "free" : ""}" style="margin:0">${r.passed ? "Passed" : "Not passed yet"}</span> <span class="meta">Best score: ${r.bestPct}%</span></div>` : ""}
-        <button type="button" data-quiz="${esc(q.id)}" style="margin-top:12px">${r ? "Try again" : "Start quiz"}</button></div>`;
+        ${locked ? `<button type="button" class="ghost" data-view="${esc(q.id)}" style="margin-top:12px">View result</button>`
+          : `<button type="button" data-quiz="${esc(q.id)}" style="margin-top:12px">${r ? "Try again" : "Start quiz"}</button>`}</div>`;
     }).join("");
   } catch (e) { box.innerHTML = ""; }
 }
 function startQuiz(q){
   const box = $("vQuiz"), pass = q.passMark || 50;
   box.innerHTML = `<h3 style="margin:24px 0 4px">${esc(q.title)}</h3><div class="meta">Pass mark: ${pass}%</div>` +
+    (q.allowRetry ? "" : '<div class="meta" style="margin-top:4px">You can submit only once. Answers cannot be changed after you submit.</div>') +
     q.questions.map((x, n) => `<div class="qq">${n + 1}. ${esc(x.q)}</div>` +
       (x.options || []).map((o, i) => `<label class="opt"><input type="radio" name="q${n}" value="${i}"><span>${esc(o)}</span></label>`).join("")).join("") +
     '<button type="button" id="qSubmit" style="margin-top:18px">Submit answers</button> <button type="button" class="ghost" id="qBack" style="margin-top:18px">Back</button><div id="qMsg" class="meta" style="margin-top:10px;color:var(--red)"></div>';
@@ -799,28 +832,23 @@ function startQuiz(q){
   $("qSubmit").onclick = async () => {
     const picks = q.questions.map((x, n) => { const el = box.querySelector(`input[name="q${n}"]:checked`); return el ? Number(el.value) : -1; });
     if (picks.includes(-1)) { $("qMsg").textContent = "Please answer every question."; return; }
+    if (!q.allowRetry && !confirm("Submit your answers? You cannot change them afterwards.")) return;
+    $("qSubmit").disabled = true;
     const total = q.questions.length, score = picks.filter((p, n) => p === q.questions[n].answer).length, pct = Math.round(score / total * 100);
     const prev = (box._res || {})[q.id] || {}, best = Math.max(prev.bestPct || 0, pct), passed = best >= pass;
     let saveErr = "";
     try {
       await setDoc(doc(db, "quizResults", me.uid + "_" + q.id), { uid: me.uid, userName: me.displayName || "", quizId: q.id, quizTitle: q.title,
-        courseId: current.id, lastPct: pct, bestPct: best, passed, attempts: (prev.attempts || 0) + 1, updatedAt: serverTimestamp() });
-      (box._res = box._res || {})[q.id] = { ...prev, bestPct: best, passed, lastPct: pct };
+        courseId: current.id, lastPct: pct, bestPct: best, passed, answers: picks, attempts: (prev.attempts || 0) + 1, updatedAt: serverTimestamp() });
+      (box._res = box._res || {})[q.id] = { ...prev, bestPct: best, passed, lastPct: pct, answers: picks };
     } catch (err) { saveErr = err.message; }
-    box.innerHTML = `<h3 style="margin:24px 0 4px">${esc(q.title)}</h3>
-      <div style="font-size:1.6rem;font-weight:700;color:${pct >= pass ? "var(--green)" : "var(--red)"}">${pct}%</div>
-      <div class="meta">Score: ${score}/${total} · ${pct >= pass ? "Passed" : "Not passed yet"}</div>
-      ${saveErr ? `<div class="meta" style="color:var(--red)">Could not save your result: ${esc(saveErr)}</div>` : ""}` +
-      q.questions.map((x, n) => `<div class="qq">${n + 1}. ${esc(x.q)}</div>` +
-        (x.options || []).map((o, i) => `<div class="opt ${i === x.answer ? "ok" : (i === picks[n] ? "bad" : "")}"><span>${i === x.answer ? "✓ " : (i === picks[n] ? "✗ " : "")}${esc(o)}</span></div>`).join("") +
-        (x.explain ? `<div class="meta" style="margin-top:6px">${esc(x.explain)}</div>` : "")).join("") +
-      '<button type="button" id="qBack2" style="margin-top:18px">Back to quizzes</button>';
-    $("qBack2").onclick = () => loadQuizzes(current);
+    showQuizResult(q, pct, picks, saveErr);
   };
 }
 $("vQuiz").addEventListener("click", e => {
-  const b = e.target.closest("button[data-quiz]"); if (!b) return;
-  const q = ($("vQuiz")._qs || []).find(x => x.id === b.dataset.quiz); if (q) startQuiz(q);
+  const b = e.target.closest("button[data-quiz]"), v = e.target.closest("button[data-view]");
+  if (b) { const q = ($("vQuiz")._qs || []).find(x => x.id === b.dataset.quiz); if (q) startQuiz(q); }
+  if (v) { const q = ($("vQuiz")._qs || []).find(x => x.id === v.dataset.view), r = q && ($("vQuiz")._res || {})[q.id]; if (r) showQuizResult(q, r.lastPct ?? r.bestPct, r.answers, ""); }
 });
 
 /* ---------- Auth ---------- */
