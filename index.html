@@ -199,7 +199,17 @@
 <dialog id="profDialog">
   <button class="close" id="closeProf" aria-label="Close">&times;</button>
   <h2 style="margin-top:0">My Profile</h2>
-  <div id="profFields"></div>
+  <div style="display:flex;align-items:center;gap:14px;margin-bottom:6px">
+    <img id="photoPrev" alt="" width="84" height="84" style="width:84px;height:84px;border-radius:50%;object-fit:cover;background:var(--panel);border:2px solid var(--line);flex:none">
+    <div style="min-width:0">
+      <div style="font-weight:600">Profile photo</div>
+      <div class="meta">This photo appears on your certificate.</div>
+    </div>
+  </div>
+  <input id="photoFile" type="file" accept="image/*">
+  <button id="photoSave" type="button" hidden style="margin-top:10px">Save photo</button>
+  <div id="photoMsg" class="meta" style="margin-top:8px"></div>
+  <div id="profFields" style="margin-top:6px"></div>
   <div id="profNote" class="meta" hidden style="margin-top:14px">Details you have already saved are locked and cannot be changed. If you made a mistake, please contact an administrator.</div>
   <button id="profSave" style="width:100%;margin-top:18px;padding:13px">Save profile</button>
   <div id="profMsg" class="meta" style="margin-top:10px"></div>
@@ -433,6 +443,7 @@ function paintProgress(total){
     (pct === 100 && allDone() ? '<div class="meta" style="margin-top:8px;color:var(--green)">Course completed</div><button id="certBtn" style="margin-top:10px">Get certificate</button><div id="certMsg" class="meta" style="color:var(--red);margin-top:6px"></div>' : "");
   const cb = $("certBtn");
   if (cb) cb.onclick = async () => {
+    if (!profile?.photo && confirm("You have no profile photo yet, so your certificate will show your initials.\nBa ka saka hoto ba tukuna, don haka certificate zai nuna baƙaƙen sunanka.\n\nOK = Add photo / Saka hoto\nCancel = Continue without photo / Ci gaba ba tare da hoto ba")) { $("profBtn").click(); return; }
     cb.disabled = true; cb.textContent = "Preparing...";
     try { await downloadCertificate(await issueCertificate(me, curEnr, current)); cb.textContent = "Download certificate again"; }
     catch (err) { $("certMsg").textContent = "Could not create certificate: " + err.message; cb.textContent = "Get certificate"; }
@@ -679,7 +690,41 @@ $("profBtn").addEventListener("click", () => {
   const p = profile || {};
   $("pUni").value = p.university || ""; $("pFac").value = p.faculty || ""; fillDept("p", $("pFac").value, p.department || ""); $("pLvl").value = p.level || "";
   applyProfLock();
+  showPhoto(profile?.photo); $("photoFile").value = ""; $("photoSave").hidden = true; $("photoMsg").textContent = ""; newPhoto = "";
   $("profMsg").textContent = ""; $("profDialog").showModal();
+});
+/* ---- profile photo: cropped to a square and shrunk in the browser, then saved in the user's profile ---- */
+const NO_PHOTO = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 84"><rect width="84" height="84" fill="#1b2a4a"/><circle cx="42" cy="32" r="14" fill="#5c6f9c"/><path d="M14 84c2-18 14-26 28-26s26 8 28 26z" fill="#5c6f9c"/></svg>');
+let newPhoto = "";
+const showPhoto = src => { $("photoPrev").src = src || NO_PHOTO; };
+async function shrinkPhoto(file){
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch (e) {
+    bmp = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("bad image")); i.src = URL.createObjectURL(file); });
+  }
+  const w = bmp.width || bmp.naturalWidth, h = bmp.height || bmp.naturalHeight, side = Math.min(w, h), S = 320;
+  const cv = document.createElement("canvas"); cv.width = cv.height = S;
+  cv.getContext("2d").drawImage(bmp, (w - side) / 2, (h - side) / 2, side, side, 0, 0, S, S);
+  for (const q of [.85, .72, .6, .5]) { const d = cv.toDataURL("image/jpeg", q); if (d.length < 100000) return d; }
+  return cv.toDataURL("image/jpeg", .4);
+}
+$("photoFile").addEventListener("change", async () => {
+  const f = $("photoFile").files[0]; newPhoto = ""; $("photoSave").hidden = true; $("photoMsg").style.color = "var(--red)";
+  if (!f) return;
+  if (!f.type.startsWith("image/")) { $("photoMsg").textContent = "Please choose a photo (JPG or PNG)."; return; }
+  try { newPhoto = await shrinkPhoto(f); showPhoto(newPhoto); $("photoSave").hidden = false; $("photoMsg").textContent = ""; }
+  catch (e) { $("photoMsg").textContent = "Could not read this photo. Please choose a JPG or PNG photo."; }
+});
+$("photoSave").addEventListener("click", async () => {
+  if (!newPhoto || !me) return;
+  const b = $("photoSave"); b.disabled = true;
+  try {
+    await setDoc(doc(db, "users", me.uid), { photo: newPhoto, updatedAt: serverTimestamp() }, { merge: true });
+    profile = { ...(profile || {}), photo: newPhoto }; newPhoto = ""; b.hidden = true; $("photoFile").value = "";
+    $("photoMsg").style.color = "var(--green)"; $("photoMsg").textContent = "Photo saved";
+  } catch (err) { $("photoMsg").style.color = "var(--red)"; $("photoMsg").textContent = "Could not save the photo: " + err.message; }
+  b.disabled = false;
 });
 const PROF_KEYS = [["university", "Uni"], ["faculty", "Fac"], ["department", "Dept"], ["level", "Lvl"]];
 const isSet = v => !!(v && String(v).trim());
