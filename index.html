@@ -675,7 +675,6 @@ for (const [box, p] of [["profRow", "s"], ["profFields", "p"]]) {
   fillSel(p + "Fac", "Select faculty", FACULTIES); fillSel(p + "Lvl", "Select level", LEVELS); fillDept(p, "", "");
   $(p + "Fac").addEventListener("change", () => fillDept(p, $(p + "Fac").value, ""));
 }
-$("profRow").insertAdjacentHTML("beforeend", '<div class="meta" style="margin-top:8px">Choose carefully: after you submit, your university, faculty, department and level cannot be changed.</div>');
 const readProf = p => ({ university: $(p + "Uni").value.trim(), faculty: $(p + "Fac").value, department: $(p + "Dept").value.trim(), level: $(p + "Lvl").value });
 let profile = null;
 async function loadProfile(){
@@ -729,17 +728,15 @@ $("photoSave").addEventListener("click", async () => {
 const PROF_KEYS = [["university", "Uni"], ["faculty", "Fac"], ["department", "Dept"], ["level", "Lvl"]];
 const isSet = v => !!(v && String(v).trim());
 function applyProfLock(){
-  const p = profile || {}; let locked = 0;
-  for (const [k, suf] of PROF_KEYS) { const l = isSet(p[k]); $("p" + suf).disabled = l; if (l) locked++; }
-  $("profSave").hidden = locked === PROF_KEYS.length; $("profNote").hidden = locked === 0;
+  // Students can edit all of their details at any time
+  for (const [, suf] of PROF_KEYS) $("p" + suf).disabled = false;
+  $("profSave").hidden = false; $("profNote").hidden = true;
 }
 $("closeProf").addEventListener("click", () => $("profDialog").close());
 $("profSave").addEventListener("click", async () => {
   const b = $("profSave"); b.disabled = true;
   try {
-    const all = readProf("p"), data = {};
-    for (const [k] of PROF_KEYS) if (!isSet(profile?.[k])) data[k] = all[k];
-    if (Object.values(data).some(isSet) && !confirm("After you save, these details cannot be changed. Continue?\nBayan ka ajiye, ba za a iya canza bayanan nan ba. Ci gaba?")) { b.disabled = false; return; }
+    const data = readProf("p");
     await setDoc(doc(db, "users", me.uid), { ...data, updatedAt: serverTimestamp() }, { merge: true });
     profile = { ...(profile || {}), ...data };
     const pf = profile;
