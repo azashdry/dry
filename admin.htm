@@ -129,7 +129,7 @@
   <section id="tab-courses" hidden>
     <div class="bar">
       <h2>Courses</h2>
-      <button id="addCourseBtn">Add course</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" id="catBtn">Manage categories</button><button id="addCourseBtn">Add course</button></div>
     </div>
     <div class="list" id="courseList"></div>
   </section>
@@ -200,6 +200,12 @@
       <div class="meta">The person must have signed up on the website first.</div>
       <label for="aEmail">Email</label>
       <input id="aEmail" type="email" required>
+      <label for="aLevel">Level</label>
+      <select id="aLevel"></select>
+      <label for="aFac">Faculty</label>
+      <select id="aFac"></select>
+      <label for="aDep">Department</label>
+      <select id="aDep"></select>
       <label for="aRole">Role</label>
       <select id="aRole">
         <option value="admin">Admin</option>
@@ -233,13 +239,13 @@
     <div class="two">
       <div>
         <label for="cCategory">Category</label>
-        <select id="cCategory">
-          <option value="AI &amp; ML">AI &amp; ML</option><option value="Python">Python</option>
-          <option value="Data Science">Data Science</option><option value="Computer Science">Computer Science</option><option value="Engineering">Engineering</option><option value="Sciences">Sciences</option><option value="General">General</option>
-        </select>
+        <select id="cCategory"></select>
       </div>
       <div>
-        <label for="cLevel">Level</label>
+        <label for="cStudyLevel">Student level</label><select id="cStudyLevel"></select>
+        <label for="cFac">Faculty</label><select id="cFac"></select>
+        <label for="cDep">Department</label><select id="cDep"></select>
+        <label for="cLevel">Difficulty</label>
         <select id="cLevel">
           <option value="Beginner">Beginner</option><option value="Intermediate">Intermediate</option><option value="Advanced">Advanced</option>
         </select>
@@ -317,6 +323,28 @@
   </form>
 </dialog>
 
+<dialog id="resDialog" style="width:min(640px,94vw)">
+  <h2 style="margin-top:0">Quiz results</h2>
+  <div class="meta" id="resTitle"></div>
+  <div id="resSummary" style="margin:12px 0;font-weight:600"></div>
+  <div class="list" id="resList"></div>
+  <div class="foot">
+    <button type="button" class="ghost" id="resCsv">Export CSV</button>
+    <button type="button" class="ghost" id="resClose">Close</button>
+  </div>
+</dialog>
+
+<dialog id="catDialog">
+  <h2 style="margin-top:0">Categories</h2>
+  <div class="meta">Categories appear in the course form and in the course filter for students.</div>
+  <div class="list" id="catList" style="margin-top:12px"></div>
+  <div style="display:flex;gap:8px;margin-top:14px">
+    <input id="catNew" placeholder="New category name" maxlength="40" style="flex:1">
+    <button type="button" id="catAdd">Add</button>
+  </div>
+  <div class="foot"><button type="button" class="ghost" id="catClose">Close</button></div>
+</dialog>
+
 <dialog id="crudDialog">
   <form id="crudForm">
     <h2 id="crudTitle"></h2>
@@ -339,6 +367,7 @@
     <label for="zPass">Pass mark (%)</label>
     <input id="zPass" type="number" min="1" max="100" value="50">
     <label class="check"><input type="checkbox" id="zPub" checked> Published (visible to enrolled students)</label>
+    <label class="check"><input type="checkbox" id="zRetry"> Allow students to retake (if off: one attempt only, no changes after submit)</label>
     <div id="zQs"></div>
     <div class="foot" style="justify-content:flex-start"><button type="button" class="ghost" id="zAddQ">Add question</button></div>
     <div class="foot">
@@ -419,6 +448,7 @@ onAuthStateChanged(auth, async user => {
     $("dashboard").style.display = "block";
     $("who").textContent = user.email + " (" + d.role + ")";
     myUid = user.uid;
+    myScope = { faculty: d.faculty || "", department: d.department || "", level: d.level || "" };
     applyRole(d.role);
   } catch (err) {
     console.error(err);
@@ -437,18 +467,33 @@ const PERMS = {
 };
 let myUid = null;
 let myPerms = [];
+let myRole = "", myScope = { faculty: "", department: "", level: "" };
+const isSuperMe = () => myRole === "superAdmin";
+const inScope = (x, lk = "level") => isSuperMe() || (!!myScope.faculty && x.faculty === myScope.faculty &&
+  (!myScope.department || x.department === myScope.department) && (!myScope.level || x[lk] === myScope.level));
+function fillScope(p, v = {}, lock = false){
+  const L = $(p === "c" ? "cStudyLevel" : p + "Level"), F = $(p + "Fac"), D = $(p + "Dep");
+  const opts = a => '<option value="">All</option>' + a.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+  L.innerHTML = opts(LEVELS); F.innerHTML = opts(FACULTIES);
+  L.value = v.level || ""; F.value = v.faculty || "";
+  const deps = () => { D.innerHTML = opts(F.value ? FAC_DEPTS[F.value] || [] : []); };
+  deps(); D.value = v.department || ""; F.onchange = deps;
+  F.disabled = lock && !!myScope.faculty; D.disabled = lock && !!myScope.department; L.disabled = lock && !!myScope.level;
+}
 function showTab(name){
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
   ["overview", "courses", "campus", "library", "users", "payments", "tools", "settings", "admins"].forEach(t => { $("tab-" + t).hidden = t !== name; });
 }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 function applyRole(role){
-  const allowed = PERMS[role] || [];
+  myRole = role;
+  let allowed = PERMS[role] || [];
+  if (!isSuperMe()) allowed = allowed.filter(t => !["payments", "tools", "settings", "admins"].includes(t));
   myPerms = allowed;
   document.querySelectorAll("nav button").forEach(b => { b.hidden = !allowed.includes(b.dataset.tab); });
   $("addCourseBtn").hidden = !allowed.includes("courses");
   if (allowed.includes("overview")) loadOverview();
-  if (allowed.includes("courses")) loadCourses();
+  if (allowed.includes("courses")) { loadCats(); loadCourses(); }
   if (allowed.includes("users")) loadUsers();
   if (allowed.includes("campus")) { loadCrud("announcements"); loadCrud("schedule"); }
   if (allowed.includes("library")) loadCrud("materials");
@@ -516,7 +561,7 @@ const uploader = attachImgbbUploader({
 async function loadCourses(){
   try {
     const snap = await getDocs(collection(db, "courses"));
-    courses = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    courses = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => inScope(c, "studyLevel"));
     courses.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
     renderCourses();
   } catch (err) {
@@ -573,12 +618,13 @@ $("courseList").addEventListener("click", async e => {
 });
 
 function openForm(c){
+  fillScope("c", { faculty: c?.faculty || myScope.faculty, department: c?.department || myScope.department, level: c?.studyLevel || myScope.level }, !isSuperMe());
   editingId = c ? c.id : null;
   $("dialogTitle").textContent = c ? "Edit course" : "Add course";
   $("cTitle").value = c?.title || "";
   $("cInstructor").value = c?.instructor || "";
   $("cDesc").value = c?.description || "";
-  $("cCategory").value = c?.category || "AI & ML";
+  fillCatSelect(c?.category || catList[0]);
   $("cLevel").value = c?.level || "Beginner";
   $("cImage").value = c?.imageUrl || "";
   $("cImageStatus").textContent = "";
@@ -590,6 +636,56 @@ function openForm(c){
   $("courseDialog").showModal();
 }
 $("addCourseBtn").addEventListener("click", () => openForm(null));
+
+/* ---------- Categories (added by admin) ---------- */
+const DEFAULT_CATS = ["AI & ML", "Python", "Data Science", "Computer Science", "Engineering", "Sciences", "General"];
+let catDocs = [], catList = DEFAULT_CATS.slice();
+function fillCatSelect(val){
+  const names = val && !catList.includes(val) ? [...catList, val] : catList;
+  $("cCategory").innerHTML = names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  if (val) $("cCategory").value = val;
+}
+function renderCatDialog(){
+  $("catList").innerHTML = catDocs.length ? catDocs.map(c => `<div class="item" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <b>${esc(c.name)}</b><button class="danger" data-del="${esc(c.id)}">Delete</button></div>`).join("")
+    : '<div class="empty">No categories yet. The default list is being used.<br><br><button type="button" id="catSeed">Add the default categories</button></div>';
+}
+async function loadCats(){
+  try {
+    const snap = await getDocs(collection(db, "categories"));
+    catDocs = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((x, y) => (x.order || 0) - (y.order || 0) || String(x.name).localeCompare(String(y.name)));
+  } catch (e) { catDocs = []; }
+  catList = catDocs.length ? catDocs.map(c => c.name) : DEFAULT_CATS.slice();
+  fillCatSelect($("cCategory").value); renderCatDialog();
+}
+$("catBtn").addEventListener("click", () => { renderCatDialog(); $("catDialog").showModal(); });
+$("catClose").addEventListener("click", () => $("catDialog").close());
+async function addCat(name){
+  name = name.trim();
+  if (!name) return false;
+  if (catList.some(n => n.toLowerCase() === name.toLowerCase()) && catDocs.length) { toast("This category already exists."); return false; }
+  await addDoc(collection(db, "categories"), { name, order: catDocs.length + 1, createdAt: serverTimestamp() });
+  return true;
+}
+$("catAdd").addEventListener("click", async () => {
+  try { if (await addCat($("catNew").value)) { $("catNew").value = ""; toast("Category added"); await loadCats(); } }
+  catch (err) { toast("Error: " + err.message); }
+});
+$("catNew").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("catAdd").click(); } });
+$("catList").addEventListener("click", async e => {
+  try {
+    if (e.target.closest("#catSeed")) {
+      for (const n of DEFAULT_CATS) await addDoc(collection(db, "categories"), { name: n, order: DEFAULT_CATS.indexOf(n) + 1, createdAt: serverTimestamp() });
+      toast("Category added"); await loadCats(); return;
+    }
+    const b = e.target.closest("button[data-del]"); if (!b) return;
+    const c = catDocs.find(x => x.id === b.dataset.del);
+    if (c && confirm(tr("Delete") + ' "' + c.name + '"? ' + tr("This cannot be undone.") + "\n(Courses that already use it keep their category.)")) {
+      await deleteDoc(doc(db, "categories", c.id)); toast("Deleted"); await loadCats();
+    }
+  } catch (err) { toast("Error: " + err.message); }
+});
 $("cancelBtn").addEventListener("click", () => $("courseDialog").close());
 $("cFree").addEventListener("change", () => { $("priceRow").hidden = $("cFree").checked; });
 
@@ -602,6 +698,9 @@ $("courseForm").addEventListener("submit", async e => {
     description: $("cDesc").value.trim(),
     category: $("cCategory").value,
     level: $("cLevel").value,
+    faculty: $("cFac").value,
+    department: $("cDep").value,
+    studyLevel: $("cStudyLevel").value,
     imageUrl: $("cImage").value.trim(),
     free,
     price: free ? 0 : Number($("cPrice").value || 0),
@@ -628,7 +727,7 @@ let users = [];
 async function loadUsers(){
   try {
     const snap = await getDocs(collection(db, "users"));
-    users = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    users = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => inScope(u));
     renderUsers();
   } catch (err) {
     $("userList").innerHTML = '<div class="empty">Could not load users: ' + esc(err.message) + '</div>';
@@ -645,10 +744,20 @@ function renderUsers(){
       <div class="meta">${esc(u.email || "")}</div>
       ${[u.university, u.faculty, u.department, u.level].some(Boolean) ? `<div class="meta">${[u.university, u.faculty, u.department, u.level].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
       <span class="tag">${esc(u.role || "student")}</span>
+      ${[u.university, u.faculty, u.department, u.level].some(Boolean) ? `<div class="actions" style="margin-top:12px"><button class="ghost" ${isSuperMe() ? "" : "hidden"} data-reset="${esc(u.id)}">Reset profile</button></div>` : ""}
     </div>`).join("")
     : '<div class="empty">' + (users.length ? "No users match your search." : "No users yet. They will appear here after they sign up.") + '</div>';
 }
 $("userSearch").addEventListener("input", renderUsers);
+$("userList").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-reset]"); if (!b) return;
+  const u = users.find(x => x.id === b.dataset.reset); if (!u) return;
+  if (!confirm("Reset the university, faculty, department and level of " + (u.name || u.email || "this student") + "? They will be able to choose again.")) return;
+  try {
+    await updateDoc(doc(db, "users", u.id), { university: "", faculty: "", department: "", level: "", updatedAt: serverTimestamp() });
+    toast("Profile reset"); loadUsers();
+  } catch (err) { toast("Error: " + err.message); }
+});
 /* ---------- Lessons ---------- */
 let lessonCourse = null, lessons = [], editingLesson = null;
 // Two PDFs per lesson. Chunks live in lessons/{id}/pdf_ha and pdf_en; the old single PDF used "pdf".
@@ -827,32 +936,45 @@ $("toolForm").addEventListener("submit", async e => {
 
 
 /* ---------- Campus: announcements, timetable, library (one generic editor) ---------- */
-const FACULTIES = ["Computing & IT", "Engineering", "Sciences", "Social Sciences", "Arts & Humanities", "Education", "Management Sciences", "Health Sciences", "Law", "Agriculture", "Other"];
+// ADUSTECH Wudil faculties and their departments
+const FAC_DEPTS = {
+  "Agriculture & Agricultural Technology": ["Agriculture", "Agricultural Economics & Extension", "Animal Science", "Crop Science", "Soil Science", "Food Science & Technology", "Forestry, Fisheries & Wildlife"],
+  "Computing & Mathematical Sciences": ["Computer Science", "Information & Communication Technology", "Mathematics", "Statistics"],
+  "Earth & Environmental Sciences": ["Architecture", "Environmental Science", "Geography", "Geology", "Urban & Regional Planning"],
+  "Engineering": ["Agricultural Engineering", "Automotive Engineering", "Civil Engineering", "Electrical Engineering", "Mechanical Engineering", "Mechatronics Engineering", "Water Resources & Environmental Engineering"],
+  "Science": ["Biochemistry", "Biology", "Chemistry", "Microbiology", "Physics", "Science Laboratory Technology"],
+  "Science and Technology Education": ["Agricultural Education", "Automobile Technology Education", "Building Technology Education", "Computer Science Education", "Education and Biology", "Education and Chemistry", "Education and Geography", "Education and Mathematics", "Education and Physics", "Electrical/Electronics Education", "Health Education", "Human Kinetics", "Integrated Science", "Library & Information Science", "Metalwork Technology Education", "Woodwork Technology Education"]
+};
+const FACULTIES = Object.keys(FAC_DEPTS);
+const FAC_ALIAS = { "Science & Technical Education": "Science and Technology Education" };
+const ALL_DEPTS = [...new Set(Object.values(FAC_DEPTS).flat())].sort();
 const LEVELS = ["100 Level", "200 Level", "300 Level", "400 Level", "500 Level", "600 Level", "Postgraduate"];
 const MAT_TYPES = ["Past Question", "Lecture Notes", "Handout", "Textbook", "Other"];
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const FAC = { k: "faculty", l: "Faculty (empty = everyone)", t: "select", o: FACULTIES, blank: "Everyone" };
+const DEP = { k: "department", l: "Department (empty = everyone)", t: "select", o: ALL_DEPTS, blank: "Everyone" };
 const LVL = { k: "level", l: "Level (empty = everyone)", t: "select", o: LEVELS, blank: "Everyone" };
 const PUB = { k: "published", l: "Published (visible to students)", t: "check", d: true };
 const CRUD = {
   announcements: { add: "Add announcement", edit: "Edit announcement", empty: "No announcements yet.",
-    fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "body", l: "Message", t: "textarea", req: 1 }, FAC, LVL,
+    fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "body", l: "Message", t: "textarea", req: 1 }, FAC, DEP, LVL,
       { k: "pinned", l: "Pin to top", t: "check" }, PUB],
     sort: (a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0),
-    title: x => x.title, meta: x => [x.faculty || "All faculties", x.level || "All levels"].join(" · ") },
+    title: x => x.title, meta: x => [x.faculty || "All faculties", x.department, x.level || "All levels"].filter(Boolean).join(" · ") },
   schedule: { add: "Add lecture", edit: "Edit lecture", empty: "No lectures yet.",
     fields: [{ k: "course", l: "Course (example: CSC 201 Data Structures)", t: "text", req: 1 }, { k: "day", l: "Day", t: "select", o: DAYS, req: 1 },
       { k: "start", l: "Starts", t: "time", req: 1 }, { k: "end", l: "Ends", t: "time" }, { k: "venue", l: "Venue", t: "text" },
-      { k: "lecturer", l: "Lecturer", t: "text" }, FAC, LVL, { k: "note", l: "Note (optional)", t: "text" }, PUB],
+      { k: "lecturer", l: "Lecturer", t: "text" }, FAC, DEP, LVL, { k: "note", l: "Note (optional)", t: "text" }, PUB],
     sort: (a, b) => (DAYS.indexOf(a.day) - DAYS.indexOf(b.day)) || (a.start || "").localeCompare(b.start || ""),
-    title: x => x.course, meta: x => [x.day, (x.start || "") + (x.end ? " - " + x.end : ""), x.venue, x.faculty, x.level].filter(Boolean).join(" · ") },
+    title: x => x.course, meta: x => [x.day, (x.start || "") + (x.end ? " - " + x.end : ""), x.venue, x.faculty, x.department, x.level].filter(Boolean).join(" · ") },
   materials: { add: "Add material", edit: "Edit material", empty: "No materials yet.",
     fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "type", l: "Type", t: "select", o: MAT_TYPES, req: 1 },
-      { k: "courseCode", l: "Course code (example: CSC 201)", t: "text" }, { k: "department", l: "Department", t: "text" }, FAC, LVL,
+      { k: "courseCode", l: "Course code (example: CSC 201)", t: "text" }, FAC, { ...DEP, l: "Department" }, LVL,
       { k: "session", l: "Session / year (example: 2024/2025)", t: "text" },
-      { k: "url", l: "File link (Google Drive, etc. - must start with https://)", t: "url", req: 1 }, PUB],
+      { k: "pdfFile", l: "Upload a PDF file (max 5 MB)", t: "file" },
+      { k: "url", l: "Or paste a file link (Google Drive, etc. - must start with https://)", t: "url" }, PUB],
     sort: (a, b) => (a.title || "").localeCompare(b.title || ""),
-    title: x => x.title, meta: x => [x.type, x.courseCode, x.department, x.level, x.session].filter(Boolean).join(" · ") }
+    title: x => x.title, meta: x => [x.type, x.courseCode, x.department, x.level, x.session, x.pdfChunks > 0 ? "PDF uploaded" : ""].filter(Boolean).join(" · ") }
 };
 const crudData = {};
 let crudKey = null, crudEditing = null;
@@ -860,7 +982,7 @@ async function loadCrud(key){
   const box = $("list-" + key), cfg = CRUD[key];
   try {
     const snap = await getDocs(collection(db, key));
-    crudData[key] = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort(cfg.sort);
+    crudData[key] = snap.docs.map(d => { const x = { id: d.id, ...d.data() }; if (x.faculty) x.faculty = FAC_ALIAS[x.faculty] || x.faculty; return x; }).filter(x => inScope(x)).sort(cfg.sort);
     box.innerHTML = crudData[key].map(x => `<div class="item"><h3>${esc(cfg.title(x))}</h3>
       <div class="meta">${esc(cfg.meta(x))}</div>
       <span class="tag ${x.published ? "live" : "draft"}">${x.published ? "Published" : "Draft"}</span>
@@ -878,10 +1000,21 @@ function openCrud(key, item){
   $("crudFields").innerHTML = cfg.fields.map(f => {
     const id = "f_" + f.k, v = item ? item[f.k] : undefined;
     if (f.t === "check") return `<label class="check"><input type="checkbox" id="${id}" ${(item ? v : f.d) ? "checked" : ""}> ${f.l}</label>`;
-    if (f.t === "select") return `<label for="${id}">${f.l}</label><select id="${id}" ${f.req ? "required" : ""}>${f.req ? "" : `<option value="">${f.blank || "-"}</option>`}${f.o.map(o => `<option value="${esc(o)}" ${v === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    if (f.t === "select") return `<label for="${id}">${f.l}</label><select id="${id}" ${f.req ? "required" : ""}>${f.req ? "" : `<option value="">${f.blank || "-"}</option>`}${(v && !f.o.includes(v) ? [...f.o, v] : f.o).map(o => `<option value="${esc(o)}" ${v === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    if (f.t === "file") return `<label for="${id}">${f.l}</label><input id="${id}" type="file" accept="application/pdf">` +
+      (item?.pdfChunks > 0 ? `<div class="meta" style="margin-top:6px">Current file: ${esc(item.pdfName || "PDF")}</div>` : "");
     if (f.t === "textarea") return `<label for="${id}">${f.l}</label><textarea id="${id}" ${f.req ? "required" : ""}>${esc(v || "")}</textarea>`;
     return `<label for="${id}">${f.l}</label><input id="${id}" type="${f.t}" value="${esc(v || "")}" ${f.req ? "required" : ""}>`;
   }).join("");
+  const fe = $("f_faculty"), de = $("f_department");
+  if (fe && de) {
+    const sync = keep => {
+      const cur = keep ? de.value : "", list = fe.value ? (FAC_DEPTS[fe.value] || []) : ALL_DEPTS;
+      de.innerHTML = '<option value="">-</option>' + (cur && !list.includes(cur) ? [...list, cur] : list).map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+      de.value = cur;
+    };
+    fe.addEventListener("change", () => sync(false)); sync(true);
+  }
   $("crudDialog").showModal();
 }
 for (const key of Object.keys(CRUD)) {
@@ -893,21 +1026,43 @@ for (const key of Object.keys(CRUD)) {
       if (b.dataset.act === "edit") openCrud(key, x);
       if (b.dataset.act === "toggle") { await updateDoc(doc(db, key, x.id), { published: !x.published, updatedAt: serverTimestamp() }); loadCrud(key); }
       if (b.dataset.act === "delete" && confirm(tr("Delete") + ' "' + CRUD[key].title(x) + '"? ' + tr("This cannot be undone."))) {
+        if (key === "materials") await delMatChunks(x.id, 0, true);
         await deleteDoc(doc(db, key, x.id)); toast("Deleted"); loadCrud(key);
       }
     } catch (err) { toast("Error: " + err.message); }
   });
 }
+// PDF of a library material is stored in small chunks: materials/{id}/pdf/{0,1,2...}
+async function delMatChunks(id, from, all){
+  const col = collection(db, "materials", id, "pdf");
+  if (all) { await Promise.all((await getDocs(col)).docs.map(d => deleteDoc(d.ref))); return; }
+  for (let i = from; ; i++) { const r = doc(col, String(i)); if (!(await getDoc(r)).exists()) break; await deleteDoc(r); }
+}
+async function uploadMatPdf(id, pf, oldN){
+  const SZ = 600 * 1024, chunks = [];
+  for (let o = 0; o < pf.size; o += SZ)
+    chunks.push(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = () => no(new Error("Could not read the PDF")); r.readAsDataURL(pf.slice(o, o + SZ)); }));
+  const col = collection(db, "materials", id, "pdf");
+  for (let i = 0; i < chunks.length; i++) await setDoc(doc(col, String(i)), { i, data: chunks[i] });
+  for (let i = chunks.length; i < oldN; i++) await deleteDoc(doc(col, String(i)));
+  await updateDoc(doc(db, "materials", id), { pdfChunks: chunks.length, pdfName: pf.name, pdfSize: pf.size });
+}
 $("crudCancel").addEventListener("click", () => $("crudDialog").close());
 $("crudForm").addEventListener("submit", async e => {
   e.preventDefault();
   const cfg = CRUD[crudKey], data = {};
-  for (const f of cfg.fields) { const el = $("f_" + f.k); data[f.k] = f.t === "check" ? el.checked : el.value.trim(); }
+  for (const f of cfg.fields) { if (f.t === "file") continue; const el = $("f_" + f.k); data[f.k] = f.t === "check" ? el.checked : el.value.trim(); }
+  if (!isSuperMe()) for (const k in myScope) if (myScope[k]) data[k] = myScope[k];
   if (data.url && !data.url.startsWith("https://")) { toast("The link must start with https://"); return; }
+  const pf = $("f_pdfFile")?.files[0], old = crudEditing ? (crudData[crudKey] || []).find(i => i.id === crudEditing) : null;
+  if (pf && (pf.type !== "application/pdf" || pf.size > 5 * 1024 * 1024)) { toast("Choose a PDF file that is 5 MB or smaller."); return; }
+  if (crudKey === "materials" && !data.url && !pf && !(old?.pdfChunks > 0)) { toast("Add a PDF file or a link."); return; }
   $("crudSave").disabled = true;
   try {
-    if (crudEditing) await updateDoc(doc(db, crudKey, crudEditing), { ...data, updatedAt: serverTimestamp() });
-    else await addDoc(collection(db, crudKey), { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    let id = crudEditing;
+    if (id) await updateDoc(doc(db, crudKey, id), { ...data, updatedAt: serverTimestamp() });
+    else id = (await addDoc(collection(db, crudKey), { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })).id;
+    if (pf) { toast("Uploading PDF...", 60000); await uploadMatPdf(id, pf, old?.pdfChunks || 0); }
     $("crudDialog").close(); toast("Saved"); loadCrud(crudKey);
   } catch (err) { toast("Error: " + err.message); }
   $("crudSave").disabled = false;
@@ -926,7 +1081,7 @@ const qBlock = (q = {}) => {
 function resetQuizForm(q){
   editingQuiz = q ? q.id : null;
   $("quizFormTitle").textContent = q ? "Edit quiz" : "Add quiz";
-  $("zTitle").value = q?.title || ""; $("zPass").value = q?.passMark || 50; $("zPub").checked = q ? !!q.published : true;
+  $("zTitle").value = q?.title || ""; $("zPass").value = q?.passMark || 50; $("zPub").checked = q ? !!q.published : true; $("zRetry").checked = !!q?.allowRetry;
   $("zQs").innerHTML = (q?.questions?.length ? q.questions : [{}]).map(qBlock).join("");
 }
 async function loadQuizList(){
@@ -941,9 +1096,10 @@ async function loadQuizList(){
       } catch { return null; }
     }));
     box.innerHTML = quizzes.map((q, i) => `<div class="item"><h3>${esc(q.title)}</h3>
-      <div class="meta">Questions: ${(q.questions || []).length} · Pass mark: ${esc(q.passMark || 50)}%${stats[i] ? " · Students: " + stats[i].n + " · Passed: " + stats[i].p : ""}</div>
+      <div class="meta">Questions: ${(q.questions || []).length} · Pass mark: ${esc(q.passMark || 50)}% · ${q.allowRetry ? "Retake allowed" : "One attempt only"}${stats[i] ? " · Students: " + stats[i].n + " · Passed: " + stats[i].p : ""}</div>
       <span class="tag ${q.published ? "live" : "draft"}">${q.published ? "Published" : "Draft"}</span>
       <div class="actions" style="margin-top:12px">
+        <button class="ghost" data-act="results" data-id="${esc(q.id)}">Results</button>
         <button class="ghost" data-act="edit" data-id="${esc(q.id)}">Edit</button>
         <button class="ghost" data-act="toggle" data-id="${esc(q.id)}">${q.published ? "Unpublish" : "Publish"}</button>
         <button class="danger" data-act="delete" data-id="${esc(q.id)}">Delete</button></div></div>`).join("")
@@ -955,6 +1111,43 @@ function openQuizzes(c){
   resetQuizForm(null); loadQuizList(); $("quizDialog").showModal();
 }
 $("quizClose").addEventListener("click", () => $("quizDialog").close());
+
+/* ---------- Quiz results (who took it, scores, CSV) ---------- */
+let resRows = [], resQuiz = null;
+async function openResults(q){
+  resQuiz = q; resRows = [];
+  $("resTitle").textContent = q.title + " · " + (quizCourse?.title || "");
+  $("resSummary").textContent = ""; $("resList").innerHTML = '<div class="empty">Loading...</div>';
+  $("resDialog").showModal();
+  try {
+    const snap = await getDocs(query(collection(db, "quizResults"), where("quizId", "==", q.id)));
+    const rs = snap.docs.map(d => d.data());
+    const users = {};
+    await Promise.all([...new Set(rs.map(r => r.uid))].map(async uid => { try { const u = await getDoc(doc(db, "users", uid)); if (u.exists()) users[uid] = u.data(); } catch (e) {} }));
+    resRows = rs.map(r => { const u = users[r.uid] || {};
+      return { name: u.name || r.userName || "(no name)", email: u.email || "", faculty: u.faculty || "", department: u.department || "", level: u.level || "",
+        best: r.bestPct ?? 0, last: r.lastPct ?? 0, attempts: r.attempts || 1, passed: !!r.passed,
+        date: r.updatedAt?.seconds ? new Date(r.updatedAt.seconds * 1000).toISOString().slice(0, 10) : "" }; })
+      .sort((x, y) => y.best - x.best || x.name.localeCompare(y.name));
+    const n = resRows.length, p = resRows.filter(r => r.passed).length, avg = n ? Math.round(resRows.reduce((s, r) => s + r.best, 0) / n) : 0;
+    $("resSummary").textContent = "Students: " + n + " · Passed: " + p + " · Average best score: " + avg + "%";
+    $("resList").innerHTML = n ? resRows.map((r, i) => `<div class="item"><h3>${i + 1}. ${esc(r.name)}</h3>
+      <div class="meta">${[r.department, r.faculty, r.level].filter(Boolean).map(esc).join(" · ") || esc(r.email)}</div>
+      <div class="meta">Best score: ${r.best}% · Last: ${r.last}% · Attempts: ${r.attempts}${r.date ? " · " + esc(r.date) : ""}</div>
+      <span class="tag ${r.passed ? "live" : "draft"}">${r.passed ? "Passed" : "Not passed"}</span></div>`).join("")
+      : '<div class="empty">No student has taken this quiz yet.</div>';
+  } catch (err) { $("resList").innerHTML = '<div class="empty">Could not load results: ' + esc(err.message) + '</div>'; }
+}
+$("resClose").addEventListener("click", () => $("resDialog").close());
+$("resCsv").addEventListener("click", () => {
+  if (!resRows.length) { toast("No results to export."); return; }
+  const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+  const head = ["Name", "Email", "Faculty", "Department", "Level", "Best score %", "Last score %", "Attempts", "Status", "Date"];
+  const lines = [head, ...resRows.map(r => [r.name, r.email, r.faculty, r.department, r.level, r.best, r.last, r.attempts, r.passed ? "Passed" : "Not passed", r.date])].map(l => l.map(q).join(","));
+  const url = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  const el = document.createElement("a"); el.href = url; el.download = "quiz-results-" + (resQuiz?.title || "quiz").replace(/[^\w-]+/g, "-") + ".csv";
+  document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
 $("zReset").addEventListener("click", () => resetQuizForm(null));
 $("zAddQ").addEventListener("click", () => $("zQs").insertAdjacentHTML("beforeend", qBlock()));
 $("zQs").addEventListener("click", e => { const b = e.target.closest(".qdel"); if (b) b.closest(".qrow").remove(); });
@@ -962,6 +1155,7 @@ $("quizList").addEventListener("click", async e => {
   const b = e.target.closest("button[data-act]"); if (!b) return;
   const q = quizzes.find(x => x.id === b.dataset.id); if (!q) return;
   try {
+    if (b.dataset.act === "results") { openResults(q); return; }
     if (b.dataset.act === "edit") { resetQuizForm(q); $("quizForm").scrollIntoView(); }
     if (b.dataset.act === "toggle") { await updateDoc(doc(db, "quizzes", q.id), { published: !q.published, updatedAt: serverTimestamp() }); loadQuizList(); }
     if (b.dataset.act === "delete" && confirm(tr("Delete") + ' "' + q.title + '"? ' + tr("This cannot be undone."))) {
@@ -983,7 +1177,7 @@ $("quizForm").addEventListener("submit", async e => {
   }
   if (!questions.length) { toast("Add at least one question."); return; }
   const data = { courseId: quizCourse.id, courseTitle: quizCourse.title, title: $("zTitle").value.trim(),
-    passMark: Math.min(100, Math.max(1, Number($("zPass").value) || 50)), published: $("zPub").checked, questions, updatedAt: serverTimestamp() };
+    passMark: Math.min(100, Math.max(1, Number($("zPass").value) || 50)), published: $("zPub").checked, allowRetry: $("zRetry").checked, questions, updatedAt: serverTimestamp() };
   $("zSave").disabled = true;
   try {
     if (editingQuiz) await updateDoc(doc(db, "quizzes", editingQuiz), data);
@@ -1103,6 +1297,7 @@ $("payForm").addEventListener("submit", async e => {
 let admins = [];
 const ASSIGNABLE = ["admin", "contentManager", "moderator", "support"];
 async function loadAdmins(){
+  if (!$("aFac").options.length) fillScope("a");
   try {
     const snap = await getDocs(collection(db, "admins"));
     admins = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -1116,6 +1311,7 @@ function renderAdmins(){
     const locked = a.id === myUid || a.role === "superAdmin";
     const opts = ASSIGNABLE.map(r => '<option' + (r === a.role ? ' selected' : '') + '>' + r + '</option>').join("");
     return '<div class="item"><h3>' + esc(a.email) + (a.id === myUid ? " (you)" : "") + '</h3>' +
+      '<div class="meta">' + esc(a.role === "superAdmin" ? "Everything" : a.faculty ? [a.faculty, a.department || "All departments", a.level || "All levels"].join(", ") : "No faculty assigned yet") + '</div>' +
       (locked ? '<span class="tag">' + esc(a.role) + '</span>'
               : '<select data-role="' + esc(a.id) + '" style="margin-bottom:10px">' + opts + '</select>') +
       '<span class="tag ' + (a.active ? "live" : "draft") + '">' + (a.active ? "Active" : "Disabled") + '</span>' +
@@ -1157,10 +1353,13 @@ $("adminForm").addEventListener("submit", async e => {
     if (snap.empty) { toast("No user with that email. They must sign up first."); }
     else {
       const uid = snap.docs[0].id;
+      if (admins.some(a => a.id === uid && a.role === "superAdmin")) throw new Error("A super admin cannot be changed here.");
+      const faculty = $("aFac").value, department = $("aDep").value, level = $("aLevel").value;
+      if (["admin", "contentManager"].includes($("aRole").value) && !faculty) throw new Error("Choose a faculty for this person.");
       await setDoc(doc(db, "admins", uid), {
-        email, role: $("aRole").value, active: true, addedBy: myUid, createdAt: serverTimestamp()
+        email, role: $("aRole").value, faculty, department, level, active: true, addedBy: myUid, createdAt: serverTimestamp()
       });
-      $("adminForm").reset();
+      $("adminForm").reset(); fillScope("a");
       toast("Admin added");
       loadAdmins();
     }
