@@ -1,2 +1,3 @@
-# Naija-market
- a platform developed to promote e_commerce in Nigeria 
+adustech build
+this app is for adustech student for better learning 
+for achieving our dreams and goals through one app 
