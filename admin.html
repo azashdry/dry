@@ -200,6 +200,12 @@
       <div class="meta">The person must have signed up on the website first.</div>
       <label for="aEmail">Email</label>
       <input id="aEmail" type="email" required>
+      <label for="aLevel">Level</label>
+      <select id="aLevel"></select>
+      <label for="aFac">Faculty</label>
+      <select id="aFac"></select>
+      <label for="aDep">Department</label>
+      <select id="aDep"></select>
       <label for="aRole">Role</label>
       <select id="aRole">
         <option value="admin">Admin</option>
@@ -236,7 +242,10 @@
         <select id="cCategory"></select>
       </div>
       <div>
-        <label for="cLevel">Level</label>
+        <label for="cStudyLevel">Student level</label><select id="cStudyLevel"></select>
+        <label for="cFac">Faculty</label><select id="cFac"></select>
+        <label for="cDep">Department</label><select id="cDep"></select>
+        <label for="cLevel">Difficulty</label>
         <select id="cLevel">
           <option value="Beginner">Beginner</option><option value="Intermediate">Intermediate</option><option value="Advanced">Advanced</option>
         </select>
@@ -439,6 +448,7 @@ onAuthStateChanged(auth, async user => {
     $("dashboard").style.display = "block";
     $("who").textContent = user.email + " (" + d.role + ")";
     myUid = user.uid;
+    myScope = { faculty: d.faculty || "", department: d.department || "", level: d.level || "" };
     applyRole(d.role);
   } catch (err) {
     console.error(err);
@@ -457,13 +467,28 @@ const PERMS = {
 };
 let myUid = null;
 let myPerms = [];
+let myRole = "", myScope = { faculty: "", department: "", level: "" };
+const isSuperMe = () => myRole === "superAdmin";
+const inScope = (x, lk = "level") => isSuperMe() || (!!myScope.faculty && x.faculty === myScope.faculty &&
+  (!myScope.department || x.department === myScope.department) && (!myScope.level || x[lk] === myScope.level));
+function fillScope(p, v = {}, lock = false){
+  const L = $(p === "c" ? "cStudyLevel" : p + "Level"), F = $(p + "Fac"), D = $(p + "Dep");
+  const opts = a => '<option value="">All</option>' + a.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join("");
+  L.innerHTML = opts(LEVELS); F.innerHTML = opts(FACULTIES);
+  L.value = v.level || ""; F.value = v.faculty || "";
+  const deps = () => { D.innerHTML = opts(F.value ? FAC_DEPTS[F.value] || [] : []); };
+  deps(); D.value = v.department || ""; F.onchange = deps;
+  F.disabled = lock && !!myScope.faculty; D.disabled = lock && !!myScope.department; L.disabled = lock && !!myScope.level;
+}
 function showTab(name){
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
   ["overview", "courses", "campus", "library", "users", "payments", "tools", "settings", "admins"].forEach(t => { $("tab-" + t).hidden = t !== name; });
 }
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 function applyRole(role){
-  const allowed = PERMS[role] || [];
+  myRole = role;
+  let allowed = PERMS[role] || [];
+  if (!isSuperMe()) allowed = allowed.filter(t => !["payments", "tools", "settings", "admins"].includes(t));
   myPerms = allowed;
   document.querySelectorAll("nav button").forEach(b => { b.hidden = !allowed.includes(b.dataset.tab); });
   $("addCourseBtn").hidden = !allowed.includes("courses");
@@ -536,7 +561,7 @@ const uploader = attachImgbbUploader({
 async function loadCourses(){
   try {
     const snap = await getDocs(collection(db, "courses"));
-    courses = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    courses = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => inScope(c, "studyLevel"));
     courses.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
     renderCourses();
   } catch (err) {
@@ -593,6 +618,7 @@ $("courseList").addEventListener("click", async e => {
 });
 
 function openForm(c){
+  fillScope("c", { faculty: c?.faculty || myScope.faculty, department: c?.department || myScope.department, level: c?.studyLevel || myScope.level }, !isSuperMe());
   editingId = c ? c.id : null;
   $("dialogTitle").textContent = c ? "Edit course" : "Add course";
   $("cTitle").value = c?.title || "";
@@ -672,6 +698,9 @@ $("courseForm").addEventListener("submit", async e => {
     description: $("cDesc").value.trim(),
     category: $("cCategory").value,
     level: $("cLevel").value,
+    faculty: $("cFac").value,
+    department: $("cDep").value,
+    studyLevel: $("cStudyLevel").value,
     imageUrl: $("cImage").value.trim(),
     free,
     price: free ? 0 : Number($("cPrice").value || 0),
@@ -698,7 +727,7 @@ let users = [];
 async function loadUsers(){
   try {
     const snap = await getDocs(collection(db, "users"));
-    users = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    users = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(u => inScope(u));
     renderUsers();
   } catch (err) {
     $("userList").innerHTML = '<div class="empty">Could not load users: ' + esc(err.message) + '</div>';
@@ -715,7 +744,7 @@ function renderUsers(){
       <div class="meta">${esc(u.email || "")}</div>
       ${[u.university, u.faculty, u.department, u.level].some(Boolean) ? `<div class="meta">${[u.university, u.faculty, u.department, u.level].filter(Boolean).map(esc).join(" · ")}</div>` : ""}
       <span class="tag">${esc(u.role || "student")}</span>
-      ${[u.university, u.faculty, u.department, u.level].some(Boolean) ? `<div class="actions" style="margin-top:12px"><button class="ghost" data-reset="${esc(u.id)}">Reset profile</button></div>` : ""}
+      ${[u.university, u.faculty, u.department, u.level].some(Boolean) ? `<div class="actions" style="margin-top:12px"><button class="ghost" ${isSuperMe() ? "" : "hidden"} data-reset="${esc(u.id)}">Reset profile</button></div>` : ""}
     </div>`).join("")
     : '<div class="empty">' + (users.length ? "No users match your search." : "No users yet. They will appear here after they sign up.") + '</div>';
 }
@@ -953,7 +982,7 @@ async function loadCrud(key){
   const box = $("list-" + key), cfg = CRUD[key];
   try {
     const snap = await getDocs(collection(db, key));
-    crudData[key] = snap.docs.map(d => { const x = { id: d.id, ...d.data() }; if (x.faculty) x.faculty = FAC_ALIAS[x.faculty] || x.faculty; return x; }).sort(cfg.sort);
+    crudData[key] = snap.docs.map(d => { const x = { id: d.id, ...d.data() }; if (x.faculty) x.faculty = FAC_ALIAS[x.faculty] || x.faculty; return x; }).filter(x => inScope(x)).sort(cfg.sort);
     box.innerHTML = crudData[key].map(x => `<div class="item"><h3>${esc(cfg.title(x))}</h3>
       <div class="meta">${esc(cfg.meta(x))}</div>
       <span class="tag ${x.published ? "live" : "draft"}">${x.published ? "Published" : "Draft"}</span>
@@ -1006,7 +1035,7 @@ for (const key of Object.keys(CRUD)) {
 // PDF of a library material is stored in small chunks: materials/{id}/pdf/{0,1,2...}
 async function delMatChunks(id, from, all){
   const col = collection(db, "materials", id, "pdf");
-  if (all) { (await getDocs(col)).docs.forEach(d => deleteDoc(d.ref)); return; }
+  if (all) { await Promise.all((await getDocs(col)).docs.map(d => deleteDoc(d.ref))); return; }
   for (let i = from; ; i++) { const r = doc(col, String(i)); if (!(await getDoc(r)).exists()) break; await deleteDoc(r); }
 }
 async function uploadMatPdf(id, pf, oldN){
@@ -1023,6 +1052,7 @@ $("crudForm").addEventListener("submit", async e => {
   e.preventDefault();
   const cfg = CRUD[crudKey], data = {};
   for (const f of cfg.fields) { if (f.t === "file") continue; const el = $("f_" + f.k); data[f.k] = f.t === "check" ? el.checked : el.value.trim(); }
+  if (!isSuperMe()) for (const k in myScope) if (myScope[k]) data[k] = myScope[k];
   if (data.url && !data.url.startsWith("https://")) { toast("The link must start with https://"); return; }
   const pf = $("f_pdfFile")?.files[0], old = crudEditing ? (crudData[crudKey] || []).find(i => i.id === crudEditing) : null;
   if (pf && (pf.type !== "application/pdf" || pf.size > 5 * 1024 * 1024)) { toast("Choose a PDF file that is 5 MB or smaller."); return; }
@@ -1267,6 +1297,7 @@ $("payForm").addEventListener("submit", async e => {
 let admins = [];
 const ASSIGNABLE = ["admin", "contentManager", "moderator", "support"];
 async function loadAdmins(){
+  if (!$("aFac").options.length) fillScope("a");
   try {
     const snap = await getDocs(collection(db, "admins"));
     admins = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -1280,6 +1311,7 @@ function renderAdmins(){
     const locked = a.id === myUid || a.role === "superAdmin";
     const opts = ASSIGNABLE.map(r => '<option' + (r === a.role ? ' selected' : '') + '>' + r + '</option>').join("");
     return '<div class="item"><h3>' + esc(a.email) + (a.id === myUid ? " (you)" : "") + '</h3>' +
+      '<div class="meta">' + esc(a.role === "superAdmin" ? "Everything" : a.faculty ? [a.faculty, a.department || "All departments", a.level || "All levels"].join(", ") : "No faculty assigned yet") + '</div>' +
       (locked ? '<span class="tag">' + esc(a.role) + '</span>'
               : '<select data-role="' + esc(a.id) + '" style="margin-bottom:10px">' + opts + '</select>') +
       '<span class="tag ' + (a.active ? "live" : "draft") + '">' + (a.active ? "Active" : "Disabled") + '</span>' +
@@ -1321,10 +1353,13 @@ $("adminForm").addEventListener("submit", async e => {
     if (snap.empty) { toast("No user with that email. They must sign up first."); }
     else {
       const uid = snap.docs[0].id;
+      if (admins.some(a => a.id === uid && a.role === "superAdmin")) throw new Error("A super admin cannot be changed here.");
+      const faculty = $("aFac").value, department = $("aDep").value, level = $("aLevel").value;
+      if (["admin", "contentManager"].includes($("aRole").value) && !faculty) throw new Error("Choose a faculty for this person.");
       await setDoc(doc(db, "admins", uid), {
-        email, role: $("aRole").value, active: true, addedBy: myUid, createdAt: serverTimestamp()
+        email, role: $("aRole").value, faculty, department, level, active: true, addedBy: myUid, createdAt: serverTimestamp()
       });
-      $("adminForm").reset();
+      $("adminForm").reset(); fillScope("a");
       toast("Admin added");
       loadAdmins();
     }
