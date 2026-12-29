@@ -433,6 +433,20 @@ async function showPayBox(c, box){
     } catch (err) { msg.textContent = "Could not send: " + err.message; $("paySend").disabled = false; }
   };
 }
+// The admin saves a Hausa and an English PDF; older lessons have a single "pdf".
+function pdfHtml(l){
+  return [["PDF Hausa", l.pdfHaUrl, l.pdfHaChunks, l.pdfHaName, "pdf_ha"],
+          ["PDF English", l.pdfEnUrl, l.pdfEnChunks, l.pdfEnName, "pdf_en"],
+          ["PDF", l.pdfUrl, l.pdfChunks, l.pdfName, "pdf"]].map(([label, link, chunks, name, col]) => {
+    const hasLink = String(link || "").startsWith("https://"), preview = hasLink ? drivePreview(link) : "";
+    if (!hasLink && !(chunks > 0)) return "";
+    return '<div style="margin-top:16px"><div class="meta">' + label + '</div>' +
+      (hasLink ? '<a class="open" href="' + esc(link) + '" target="_blank" rel="noopener">Open PDF</a>' : "") +
+      (preview ? '<iframe class="pdfFrame" src="' + esc(preview) + '" loading="lazy" style="margin-top:12px;aspect-ratio:auto;height:70vh"></iframe>' : "") +
+      (chunks > 0 ? '<div style="margin-top:8px"><button type="button" class="ghost" data-pdfcol="' + col + '" data-name="' + esc(name || "lesson.pdf") + '">View PDF</button></div>' : "") +
+      '</div>';
+  }).join("");
+}
 let lessonIds = [];
 const allDone = () => lessonIds.length > 0 && lessonIds.every(x => (curEnr.completedLessons || []).includes(x));
 function paintProgress(total){
@@ -495,7 +509,7 @@ async function loadLessons(c){
           ? "The owner of this video turned off playing it on other sites. In YouTube Studio, open the video and switch on Allow embedding."
           : "This video could not be played (error " + code + "). Check that the video is Public or Unlisted."; } } });
       watchTimer = setInterval(() => {
-        if (!document.querySelector("#vViewer iframe:not(#pdfFrame)")) { if (!$("ytBox")) clearInterval(watchTimer); return; }
+        if (!document.querySelector("#vViewer iframe:not(.pdfFrame)")) { if (!$("ytBox")) clearInterval(watchTimer); return; }
         try {
           const dur = Math.floor(player.getDuration() || 0); if (dur < 1) return;
           if (player.getPlayerState() === 1) {
@@ -519,11 +533,7 @@ async function loadLessons(c){
           ? '<div style="margin-top:12px"><a href="' + esc(String(l.videoUrl).trim()) + '" target="_blank" rel="noopener" style="display:inline-block;padding:10px 16px;border:1px solid var(--blue);border-radius:8px;color:var(--blue);text-decoration:none;font-weight:600">Open video</a></div>'
           : "")) +
         (!id && /youtu/i.test(String(l.videoUrl || "")) ? '<div class="meta" style="margin-top:8px;color:var(--red)">This YouTube link is not a single video (it may be a playlist or channel). Ask the course owner to paste the link of one video.</div>' : "") +
-        (String(l.pdfUrl || "").startsWith("https://")
-          ? '<div style="margin-top:12px"><a class="pdfBtn" href="' + esc(l.pdfUrl) + '" target="_blank" rel="noopener" style="display:inline-block;padding:10px 16px;border:1px solid var(--blue);border-radius:8px;color:var(--blue);text-decoration:none;font-weight:600">Open PDF</a></div>' +
-            (drivePreview(l.pdfUrl) ? '<iframe id="pdfFrame" src="' + esc(drivePreview(l.pdfUrl)) + '" loading="lazy" style="margin-top:12px;aspect-ratio:auto;height:70vh"></iframe>' : "")
-          : "") +
-        (l.pdfChunks > 0 ? '<div id="pdfBox" style="margin-top:12px"><button id="pdfLoad" class="ghost">View PDF' + (l.pdfName ? " - " + esc(l.pdfName) : "") + '</button></div>' : "") +
+        pdfHtml(l) +
         (l.content ? `<div class="txt">${esc(l.content)}</div>` : "") +
         `<button class="doneBtn ${done ? "isDone" : ""}" id="doneBtn" ${done ? "disabled" : ""}>${done ? "Completed" : "Mark as complete"}</button>` +
         '<div id="doneMsg" class="meta" style="color:var(--red);margin-top:8px"></div>';
@@ -540,16 +550,19 @@ async function loadLessons(c){
           paintProgress(total); show(i);
         } catch (err) { btn.disabled = false; $("doneMsg").textContent = "Could not save progress: " + err.message; }
       };
-      if ($("pdfLoad")) $("pdfLoad").onclick = async () => {
-        const b = $("pdfLoad"); b.disabled = true; b.textContent = "Loading PDF...";
+      $("vViewer").querySelectorAll("button[data-pdfcol]").forEach(b => { b.onclick = async () => {
+        const slot = b.parentElement, col = b.dataset.pdfcol, name = b.dataset.name || "lesson.pdf";
+        b.disabled = true; b.textContent = "Loading PDF...";
         try {
-          const snap = await getDocs(collection(db, "courses", c.id, "lessons", l.id, "pdf"));
+          const snap = await getDocs(collection(db, "courses", c.id, "lessons", l.id, col));
+          if (snap.empty) throw new Error("PDF file not found.");
           const parts = snap.docs.map(d => d.data()).sort((x, y) => x.i - y.i).map(d => Uint8Array.from(atob(d.data), ch => ch.charCodeAt(0)));
           const url = URL.createObjectURL(new Blob(parts, { type: "application/pdf" }));
-          $("pdfBox").innerHTML = '<a href="' + url + '" target="_blank" rel="noopener" download="' + esc(l.pdfName || "lesson.pdf") + '" style="display:inline-block;padding:10px 16px;border:1px solid var(--blue);border-radius:8px;color:var(--blue);text-decoration:none;font-weight:600">Open / download PDF</a>' +
-            '<iframe id="pdfFrame" src="' + url + '" style="margin-top:12px;aspect-ratio:auto;height:70vh"></iframe>';
+          slot.innerHTML = '<a class="open" href="' + url + '" target="_blank" rel="noopener" download="' + esc(name) + '">Open / download PDF</a>' +
+            // many phones cannot show a PDF inside the page, so only add the frame where it works
+            (navigator.pdfViewerEnabled === false ? "" : '<iframe class="pdfFrame" src="' + url + '" style="margin-top:12px;aspect-ratio:auto;height:70vh"></iframe>');
         } catch (err) { b.disabled = false; b.textContent = "View PDF"; $("doneMsg").textContent = "Could not load PDF: " + err.message; }
-      };
+      }; });
       paintProgress(total);
       gate(l, id, done);
       if (curEnr.lastLessonId !== l.id) {          // remember where the learner stopped
