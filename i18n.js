@@ -3,6 +3,18 @@
 // this file translates exact strings to Hausa, including text added later.
 
 const D = {
+  "CBT Practice": "Gwajin CBT",
+  "Your next lecture": "Lecture ɗinka na gaba",
+  "Lecture going on now": "Ana lecture yanzu",
+  "Add your department and level in Profile to see your next lecture.": "Saka sashenka da matakinka a Profile domin ganin lecture na gaba.",
+  "Sign in to practise.": "Shiga domin yin gwaji.",
+  "Enroll in a course first.": "Fara yin rajista a kwas.",
+  "Number of questions": "Yawan tambayoyi",
+  "Time (minutes)": "Lokaci (mintuna)",
+  "Start practice": "Fara gwaji",
+  "Practise again": "Sake gwaji",
+  "No practice questions for this course yet.": "Babu tambayoyin gwaji a wannan kwas tukuna.",
+  "Could not load practice. Check your connection.": "Ba a iya ɗora gwaji ba. Duba intanet ɗinka.",
   "CGPA Calculator": "Lissafin CGPA",
   "Clear semester": "Goge semester",
   "If your set has no E grade, do not select it. Confirm the result with your department.": "Idan babu maki E a tsarinku, kada ka zaɓe shi. Ka tabbatar da sakamakon a sashenku.",
