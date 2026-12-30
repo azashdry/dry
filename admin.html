@@ -172,6 +172,8 @@ dialog{border-radius:18px}
     <div class="list" id="list-announcements"></div>
     <div class="bar" style="margin-top:28px"><h2>Lecture timetable</h2><button id="add-schedule">Add lecture</button></div>
     <div class="list" id="list-schedule"></div>
+    <div class="bar" style="margin-top:28px"><h2>Exam dates</h2><button id="add-exams">Add exam</button></div>
+    <div class="list" id="list-exams"></div>
   </section>
 
   <section id="tab-library" hidden>
@@ -521,7 +523,7 @@ function applyRole(role){
   if (allowed.includes("overview")) loadOverview();
   if (allowed.includes("courses")) { loadCats(); loadCourses(); }
   if (allowed.includes("users")) loadUsers();
-  if (allowed.includes("campus")) { loadCrud("announcements"); loadCrud("schedule"); }
+  if (allowed.includes("campus")) { loadCrud("announcements"); loadCrud("schedule"); loadCrud("exams"); }
   if (allowed.includes("library")) loadCrud("materials");
   if (allowed.includes("tools")) loadTools();
   if (allowed.includes("settings")) { loadSettings(); loadPaySettings(); }
@@ -994,6 +996,11 @@ const CRUD = {
       { k: "lecturer", l: "Lecturer", t: "text" }, FAC, DEP, LVL, { k: "note", l: "Note (optional)", t: "text" }, PUB],
     sort: (a, b) => (DAYS.indexOf(a.day) - DAYS.indexOf(b.day)) || (a.start || "").localeCompare(b.start || ""),
     title: x => x.course, meta: x => [x.day, (x.start || "") + (x.end ? " - " + x.end : ""), x.venue, x.faculty, x.department, x.level].filter(Boolean).join(" · ") },
+  exams: { add: "Add exam", edit: "Edit exam", empty: "No exams yet.",
+    fields: [{ k: "course", l: "Course (example: CSC 201 Data Structures)", t: "text", req: 1 }, { k: "date", l: "Exam date", t: "date", req: 1 },
+      { k: "start", l: "Starts", t: "time" }, { k: "venue", l: "Venue", t: "text" }, FAC, DEP, LVL, PUB],
+    sort: (a, b) => String(a.date).localeCompare(String(b.date)),
+    title: x => x.course, meta: x => [x.date, x.start, x.venue, x.faculty, x.department, x.level].filter(Boolean).join(" · ") },
   materials: { add: "Add material", edit: "Edit material", empty: "No materials yet.",
     fields: [{ k: "title", l: "Title", t: "text", req: 1 }, { k: "type", l: "Type", t: "select", o: MAT_TYPES, req: 1 },
       { k: "courseCode", l: "Course code (example: CSC 201)", t: "text" }, FAC, { ...DEP, l: "Department" }, LVL,
@@ -1013,7 +1020,10 @@ async function loadCrud(key){
     box.innerHTML = crudData[key].map(x => `<div class="item"><h3>${esc(cfg.title(x))}</h3>
       <div class="meta">${esc(cfg.meta(x))}</div>
       <span class="tag ${x.published ? "live" : "draft"}">${x.published ? "Published" : "Draft"}</span>
+      ${x.submittedBy ? `<div class="meta" style="margin-top:8px">Sent by student: ${esc(x.submittedName)}</div>` : ""}
       <div class="actions" style="margin-top:12px">
+        ${x.submittedBy && String(x.url || "").startsWith("https://") ? `<a href="${esc(x.url)}" target="_blank" rel="noopener" style="color:var(--blue);align-self:center">Open photo</a>` : ""}
+        ${key === "materials" && x.pdfChunks > 0 ? `<button class="ghost" data-act="view" data-id="${esc(x.id)}">View PDF</button>` : ""}
         <button class="ghost" data-act="edit" data-id="${esc(x.id)}">Edit</button>
         <button class="ghost" data-act="toggle" data-id="${esc(x.id)}">${x.published ? "Unpublish" : "Publish"}</button>
         <button class="danger" data-act="delete" data-id="${esc(x.id)}">Delete</button></div></div>`).join("")
@@ -1051,6 +1061,15 @@ for (const key of Object.keys(CRUD)) {
     const x = (crudData[key] || []).find(i => i.id === b.dataset.id); if (!x) return;
     try {
       if (b.dataset.act === "edit") openCrud(key, x);
+      if (b.dataset.act === "view") {
+        b.disabled = true; b.textContent = "Loading PDF...";
+        const snap = await getDocs(collection(db, "materials", x.id, "pdf"));
+        if (snap.docs.length < x.pdfChunks) { b.textContent = "File is incomplete"; return; }
+        const parts = snap.docs.map(d => d.data()).sort((p, q) => p.i - q.i).map(d => Uint8Array.from(atob(d.data), ch => ch.charCodeAt(0)));
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob(parts, { type: "application/pdf" })); a.target = "_blank"; a.download = x.pdfName || "file.pdf";
+        a.textContent = "Open / download PDF"; a.style.cssText = "color:var(--blue);align-self:center"; b.replaceWith(a);
+      }
       if (b.dataset.act === "toggle") { await updateDoc(doc(db, key, x.id), { published: !x.published, updatedAt: serverTimestamp() }); loadCrud(key); }
       if (b.dataset.act === "delete" && confirm(tr("Delete") + ' "' + CRUD[key].title(x) + '"? ' + tr("This cannot be undone."))) {
         if (key === "materials") await delMatChunks(x.id, 0, true);

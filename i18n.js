@@ -3,6 +3,15 @@
 // this file translates exact strings to Hausa, including text added later.
 
 const D = {
+  "Exam countdown": "Ƙirgen kwanakin jarrabawa",
+  "No exams announced yet.": "Ba a sanar da jarrabawa ba tukuna.",
+  "Tomorrow": "Gobe",
+  "Share a past question": "Turo past question",
+  "An admin will check it before others can see it. Up to 3 per day.": "Admin zai duba kafin wasu su gani. Sau 3 a rana.",
+  "PDF (max 5 MB) or one photo": "PDF (har 5 MB) ko hoto ɗaya",
+  "Send": "Aika",
+  "Choose a PDF or a photo.": "Zaɓi PDF ko hoto.",
+  "Thank you. It will appear after an admin approves it.": "Mun gode. Zai bayyana bayan admin ya amince.",
   "CBT Practice": "Gwajin CBT",
   "Your next lecture": "Lecture ɗinka na gaba",
   "Lecture going on now": "Ana lecture yanzu",

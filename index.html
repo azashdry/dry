@@ -130,6 +130,7 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
 .gsum b{font-size:1.25rem;color:var(--blue)}
 .tiles a.widetile{grid-column:1/-1;flex-direction:row;min-height:60px}
 #offline{background:#f5b942;color:#2b1d00;text-align:center;font-size:.85rem;font-weight:600;padding:6px 10px}
+#examBox:not(:empty){margin-top:12px;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
 #nextBox:not(:empty){margin-top:16px;padding:16px;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--blue);border-radius:16px;box-shadow:var(--shadow)}
 .clock{position:sticky;top:70px;z-index:2;background:var(--blue);color:#fff;text-align:center;font-size:1.4rem;font-weight:700;padding:8px;border-radius:12px}
 #cbt .card{overflow:visible}
@@ -156,6 +157,7 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
   </section>
 
   <div id="nextBox"></div>
+  <div id="examBox"></div>
 
   <div class="tiles" id="tiles">
     <a href="#courses"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h7a3 3 0 013 3v13a2 2 0 00-2-2H2z"/><path d="M22 4h-7a3 3 0 00-3 3v13a2 2 0 012-2h8z"/></svg><span>Courses</span></a>
@@ -185,6 +187,8 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
   <section id="updates">
     <h2>Campus Updates</h2>
     <div class="bar"><select id="upFac" aria-label="Faculty"></select><select id="upDept" aria-label="Department"></select><select id="upLvl" aria-label="Level"></select></div>
+    <h3 class="sub">Exam countdown</h3>
+    <div class="card"><div class="b" id="examList"><div class="empty">Loading...</div></div></div>
     <h3 class="sub">Announcements</h3>
     <div class="grid" id="annGrid" style="padding-bottom:10px"><div class="empty">Loading...</div></div>
     <h3 class="sub">Lecture timetable</h3>
@@ -194,6 +198,7 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
   <section id="library">
     <h2>Library</h2>
     <p class="meta" style="margin:-6px 0 14px">Past questions, notes and handouts shared by your lecturers.</p>
+    <button type="button" id="shareBtn" style="margin-bottom:12px">Share a past question</button>
     <div class="bar">
       <input id="libQ" placeholder="Search title, course code or department">
       <select id="libType" aria-label="Type"></select>
@@ -263,6 +268,24 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
   <div id="vQuiz"></div>
 </dialog>
 
+<dialog id="subDialog">
+  <button class="close" id="closeSub" type="button" aria-label="Close">&times;</button>
+  <h2 style="margin-top:0">Share a past question</h2>
+  <p class="meta">An admin will check it before others can see it. Up to 3 per day.</p>
+  <form id="subForm">
+    <label for="sbTitle">Title</label><input id="sbTitle" maxlength="100" required>
+    <label for="sbCode">Course code (example: CSC 201)</label><input id="sbCode" maxlength="20" required>
+    <label for="sbType">Type</label><select id="sbType"></select>
+    <label for="sbFac">Faculty</label><select id="sbFac" required></select>
+    <label for="sbDept">Department</label><select id="sbDept" required></select>
+    <label for="sbLvl">Level</label><select id="sbLvl" required></select>
+    <label for="sbSession">Session / year (example: 2024/2025)</label><input id="sbSession" maxlength="20">
+    <label for="sbFile">PDF (max 5 MB) or one photo</label><input id="sbFile" type="file" accept="application/pdf,image/*" required>
+    <button type="submit" id="sbSend" style="margin-top:16px;width:100%">Send</button>
+    <div id="sbMsg" class="meta" role="alert" style="margin-top:8px"></div>
+  </form>
+</dialog>
+
 <dialog id="profDialog">
   <button class="close" id="closeProf" aria-label="Close">&times;</button>
   <h2 style="margin-top:0">My Profile</h2>
@@ -313,8 +336,8 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
   const views = ["home", "mycourses", "courses", "updates", "library", "tools", "community", "cgpa", "cbt"];
   function route(){
     const h = location.hash.slice(1), v = views.includes(h) ? h : "home";
-    const show = v === "home" ? ["home", "nextBox", "tiles", "courses"] : [v];
-    ["home", "nextBox", "tiles", ...views.slice(1)].forEach(id => document.getElementById(id).classList.toggle("view-off", !show.includes(id)));
+    const show = v === "home" ? ["home", "nextBox", "examBox", "tiles", "courses"] : [v];
+    ["home", "nextBox", "examBox", "tiles", ...views.slice(1)].forEach(id => document.getElementById(id).classList.toggle("view-off", !show.includes(id)));
     document.querySelectorAll("nav.bottom a").forEach(a => a.classList.toggle("on", a.hash === "#" + v));
     scrollTo({ top: 0, behavior: "instant" });
   }
@@ -893,13 +916,13 @@ fillSel("upFac", "All faculties", FACULTIES); fillSel("upLvl", "All levels", LEV
 fillSel("libFac", "All faculties", FACULTIES); fillSel("libLvl", "All levels", LEVELS); fillSel("libType", "All types", MAT_TYPES);
 async function loadCampus(){
   const pub = c => getDocs(query(collection(db, c), where("published", "==", true)));
-  const [a, s, m] = await Promise.allSettled([pub("announcements"), pub("schedule"), pub("materials")]);
+  const [a, s, m, x] = await Promise.allSettled([pub("announcements"), pub("schedule"), pub("materials"), pub("exams")]);
   const rows = r => r.status === "fulfilled" ? r.value.docs.map(d => ({ id: d.id, ...d.data() })) : null;
-  anns = rows(a); sched = rows(s); mats = rows(m);
+  anns = rows(a); sched = rows(s); mats = rows(m); exams = rows(x);
   renderUpdates(); renderLibrary();
 }
 function renderUpdates(){
-  renderNext();
+  renderNext(); renderExams();
   const fac = $("upFac").value, lvl = $("upLvl").value, dep = $("upDept").value;
   if (anns === null) $("annGrid").innerHTML = '<div class="empty">Could not load updates.</div>';
   else {
@@ -1116,6 +1139,69 @@ function runCbt(qs, minutes){
 }
 function resetCbt(){ clearInterval(cbtTimer); cbtTimer = null; cbtRun++; if (location.hash === "#cbt") loadCbt(); }
 addEventListener("hashchange", () => { if (location.hash === "#cbt") loadCbt(); });
+
+/* ---------- Exam countdown ---------- */
+let exams = [];
+function daysLeft(d){
+  const [y, m, day] = String(d || "").split("-").map(Number), n = new Date();
+  return Math.round((Date.UTC(y, m - 1, day) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 86400000);
+}
+const examCard = x => { const n = daysLeft(x.date);
+  return '<div class="slot"><b>' + (n === 0 ? "Today" : n === 1 ? "Tomorrow" : n + " days left") + '</b><div><div>' + esc(x.course) + '</div>' +
+    '<div class="meta">' + [x.date, x.start, x.venue].filter(Boolean).map(esc).join(" · ") + '</div></div></div>'; };
+const upcoming = (fac, lvl, dep) => (exams || []).filter(x => daysLeft(x.date) >= 0 && matchT(x, fac, lvl, dep))
+  .sort((a, b) => String(a.date + (a.start || "")).localeCompare(b.date + (b.start || "")));
+function renderExams(){
+  const rows = upcoming($("upFac").value, $("upLvl").value, $("upDept").value);
+  $("examList").innerHTML = exams === null ? '<div class="empty">Could not load exams.</div>' : rows.map(examCard).join("") || '<div class="empty">No exams announced yet.</div>';
+  const mine = me && profile?.department && profile?.level ? upcoming(profile.faculty, profile.level, profile.department).slice(0, 3) : [];
+  $("examBox").innerHTML = mine.length ? '<h3 style="margin:0 0 4px">Exam countdown</h3>' + mine.map(examCard).join("") : "";
+}
+
+/* ---------- Students share past questions (admin approves) ---------- */
+fillSel("sbFac", "Select faculty", FACULTIES); fillSel("sbLvl", "Select level", LEVELS); fillDept("sb", "", "");
+$("sbType").innerHTML = MAT_TYPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+$("sbFac").addEventListener("change", () => fillDept("sb", $("sbFac").value, ""));
+$("shareBtn").addEventListener("click", () => {
+  if (!me) return open("login");
+  $("sbFac").value = profile?.faculty || ""; fillDept("sb", $("sbFac").value, profile?.department || ""); $("sbLvl").value = profile?.level || "";
+  $("sbMsg").textContent = ""; $("subDialog").showModal();
+});
+$("closeSub").addEventListener("click", () => $("subDialog").close());
+$("subForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const msg = $("sbMsg"), f = $("sbFile").files[0];
+  const say = (t, ok) => { msg.textContent = t; msg.style.color = ok ? "var(--green)" : "var(--red)"; };
+  if (!navigator.onLine) return say("Connect to the internet to submit.");
+  const isPdf = f?.type === "application/pdf";
+  if (!f || (!isPdf && !f.type.startsWith("image/"))) return say("Choose a PDF or a photo.");
+  if (isPdf && f.size > 5 * 1024 * 1024) return say("Choose a PDF file that is 5 MB or smaller.");
+  $("sbSend").disabled = true; say("Uploading...", true);
+  try {
+    const chunks = [], SZ = 600 * 1024;
+    let url = "";
+    if (isPdf) {
+      for (let o = 0; o < f.size; o += SZ)
+        chunks.push(await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = () => no(new Error("Could not read the PDF")); r.readAsDataURL(f.slice(o, o + SZ)); }));
+    } else url = await uploadToImgbb(f);
+    const data = { title: $("sbTitle").value.trim(), courseCode: $("sbCode").value.trim(), type: $("sbType").value,
+      faculty: $("sbFac").value, department: $("sbDept").value, level: $("sbLvl").value, session: $("sbSession").value.trim(),
+      url, published: false, submittedBy: me.uid, submittedName: (me.displayName || me.email || "").slice(0, 80), createdAt: serverTimestamp(),
+      ...(isPdf ? { pdfChunks: chunks.length, pdfName: f.name.slice(0, 100), pdfSize: f.size } : {}) };
+    // three slots per day: a used slot is rejected by the database rules
+    const day = Math.floor(Date.now() / 86400000);
+    let id = "";
+    for (let n = 1; n <= 3 && !id; n++) {
+      const tryId = me.uid + "_" + day + "_" + n;
+      try { await setDoc(doc(db, "materials", tryId), data); id = tryId; }
+      catch (err) { if (err.code !== "permission-denied") throw err; }
+    }
+    if (!id) throw new Error("Not accepted. You may have sent 3 today; also check your phone date.");
+    for (let i = 0; i < chunks.length; i++) await setDoc(doc(db, "materials", id, "pdf", String(i)), { i, data: chunks[i] });
+    $("subForm").reset(); say("Thank you. It will appear after an admin approves it.", true);
+  } catch (err) { say("Could not send: " + err.message); }
+  $("sbSend").disabled = false;
+});
 
 /* ---------- Auth ---------- */
 let mode = "signup";
