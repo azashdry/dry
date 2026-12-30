@@ -22,6 +22,7 @@ export async function issueCertificate(user, enr, course) {
   if (id) {
     const s = await getDoc(doc(db, "certificates", id));
     if (s.exists()) data = s.data();
+    if (data?.revoked) throw new Error("This certificate has been revoked. Please contact an administrator.");
   }
   if (!data) {
     id = newId();
