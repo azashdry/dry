@@ -22,8 +22,10 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":
     const s = await getDoc(doc(db, "certificates", id));
     if (!s.exists()) { out.innerHTML = '<h1 class="bad">Not found</h1><p>No certificate with ID <b>' + esc(id) + '</b> exists.</p>'; return; }
     const c = s.data();
+    // issuedAt is set by the server; dateText is only the text printed on the image
+    const issued = c.issuedAt?.toDate ? c.issuedAt.toDate().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : c.dateText;
     out.innerHTML = '<h1 class="ok">✓ Certificate is genuine</h1><dl><dt>Awarded to</dt><dd>' + esc(c.name) +
-      '</dd><dt>Course</dt><dd>' + esc(c.courseTitle) + '</dd><dt>Date issued</dt><dd>' + esc(c.dateText) +
+      '</dd><dt>Course</dt><dd>' + esc(c.courseTitle) + '</dd><dt>Date issued</dt><dd>' + esc(issued) +
       '</dd><dt>Certificate ID</dt><dd>' + esc(id) + '</dd></dl>';
   } catch (e) { out.innerHTML = '<h1 class="bad">Could not check</h1><p>' + esc(e.message) + '</p>'; }
 })();

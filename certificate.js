@@ -25,7 +25,15 @@ export async function issueCertificate(user, enr, course) {
   }
   if (!data) {
     id = newId();
-    data = { uid: user.uid, name: user.displayName || user.email, courseId: course.id,
+    // The name comes from the account record; the database rules reject anything else.
+    const userRef = doc(db, "users", user.uid), u = await getDoc(userRef);
+    let name = u.exists() ? u.data().name || "" : "";
+    if (!name) {                       // older account with no saved name: save it once
+      name = (user.displayName || "").trim();
+      if (name.length < 3) throw new Error("Your account has no full name. Please contact an administrator.");
+      await setDoc(userRef, u.exists() ? { name } : { name, email: user.email, role: "student" }, { merge: true });
+    }
+    data = { uid: user.uid, name, courseId: course.id,
       courseTitle: course.title, instructor: course.instructor || "", dateText: fmtDate(new Date()),
       issuedAt: serverTimestamp() };
     await setDoc(doc(db, "certificates", id), data);
