@@ -124,6 +124,12 @@ h2{font-size:1.3rem;margin-top:24px}
 nav.bottom a,nav.bottom button{flex:1 1 0;min-width:0;font-size:.62rem}
 nav.bottom{scrollbar-width:none}
 nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);border-radius:99px;width:44px;height:26px;padding:2px 11px}
+.grow{display:grid;grid-template-columns:1fr 76px 88px;gap:8px;margin-bottom:8px}
+.grow input,.grow select{min-width:0;padding:10px 8px}
+.gsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.gsum b{font-size:1.25rem;color:var(--blue)}
+.tiles a.widetile{grid-column:1/-1;flex-direction:row;min-height:60px}
+#offline{background:#f5b942;color:#2b1d00;text-align:center;font-size:.85rem;font-weight:600;padding:6px 10px}
 </style>
 </head>
 <body>
@@ -136,6 +142,8 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
     <div id="userBox"><span id="userName"></span><button class="ghost" id="profBtn">Profile</button><button class="ghost" id="signOutBtn">Sign out</button></div>
   </div>
 </div></header>
+
+<div id="offline" role="status" hidden>You are offline. Showing saved content.</div>
 
 <main class="wrap">
   <section class="hero" id="home">
@@ -151,6 +159,7 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
     <a href="#mycourses" id="tileMy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/></svg><span>My Courses</span></a>
     <a href="#tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 005 5L21 12.6 12.6 21a2.1 2.1 0 01-3-3L18 9.6"/><path d="M14.7 6.3L9 12"/><path d="M9 3l3 3-3 3-3-3z"/></svg><span>AI Tools</span></a>
     <a href="#community"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 4.6a3.5 3.5 0 010 6.8"/><path d="M18 14a6.5 6.5 0 013.5 6"/></svg><span>Community</span></a>
+    <a href="#cgpa" class="widetile"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></svg><span>CGPA Calculator</span></a>
   </div>
 
   <section id="mycourses" hidden>
@@ -192,6 +201,21 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
   <section id="tools">
     <h2>AI Tools</h2>
     <div class="grid" id="toolGrid"><div class="empty">Loading tools...</div></div>
+  </section>
+
+  <section id="cgpa" style="padding-bottom:40px">
+    <h2>CGPA Calculator</h2>
+    <p class="meta">A = 5, B = 4, C = 3, D = 2, E = 1, F = 0</p>
+    <p class="meta">If your set has no E grade, do not select it. Confirm the result with your department.</p>
+    <select id="gSem" aria-label="Semester"></select>
+    <div class="card" style="margin-top:12px"><div class="b">
+      <div id="gRows"></div>
+      <button type="button" class="ghost" id="gAdd" style="margin-top:6px">Add course</button>
+      <button type="button" class="ghost" id="gClear" style="margin-top:6px">Clear semester</button>
+    </div></div>
+    <div class="gsum"><div class="card"><div class="b"><div class="meta">GPA</div><b id="gGpa">-</b></div></div>
+      <div class="card"><div class="b"><div class="meta">CGPA</div><b id="gCgpa">-</b></div></div></div>
+    <p class="meta">Saved on this phone only. CGPA uses every semester you have filled in.</p>
   </section>
 
   <section id="community" style="padding-bottom:40px">
@@ -275,7 +299,7 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
 <script>
 // One screen at a time. Home shows the welcome card, shortcuts and courses.
 (() => {
-  const views = ["home", "mycourses", "courses", "updates", "library", "tools", "community"];
+  const views = ["home", "mycourses", "courses", "updates", "library", "tools", "community", "cgpa"];
   function route(){
     const h = location.hash.slice(1), v = views.includes(h) ? h : "home";
     const show = v === "home" ? ["home", "tiles", "courses"] : [v];
@@ -286,6 +310,44 @@ nav.bottom .on svg{background:color-mix(in srgb,var(--blue) 18%,transparent);bor
   addEventListener("hashchange", route);
   addEventListener("load", route);
   route();
+})();
+</script>
+
+<script>
+// CGPA calculator: works without internet, saved on this phone.
+(() => {
+  const $ = id => document.getElementById(id), KEY = "adustech_cgpa";
+  const PTS = { A: 5, B: 4, C: 3, D: 2, E: 1, F: 0 };
+  let data = {};
+  try { data = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  const sems = [];
+  for (let l = 1; l <= 6; l++) for (const n of [1, 2]) sems.push([l + "-" + n, l + "00 Level - Semester " + n]);
+  $("gSem").innerHTML = sems.map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join("");
+  const blank = () => ({ code: "", units: "", grade: "" });
+  const rows = () => data[$("gSem").value] || (data[$("gSem").value] = [blank(), blank(), blank(), blank(), blank()]);
+  const average = list => {
+    let u = 0, p = 0;
+    for (const r of list) { const n = Number(r.units); if (n > 0 && n <= 30 && r.grade in PTS) { u += n; p += n * PTS[r.grade]; } }
+    return u ? (p / u).toFixed(2) + " (" + u + " units)" : "-";
+  };
+  function total(){
+    $("gGpa").textContent = average(rows());
+    $("gCgpa").textContent = average(Object.values(data).flat());
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {}
+  }
+  function paint(){
+    $("gRows").innerHTML = rows().map((r, i) =>
+      '<div class="grow" data-i="' + i + '"><input data-k="code" placeholder="Course" aria-label="Course" maxlength="12">' +
+      '<input data-k="units" type="number" inputmode="numeric" min="1" max="30" placeholder="Units" aria-label="Units">' +
+      '<select data-k="grade" aria-label="Grade"><option value="">Grade</option>' + Object.keys(PTS).map(g => "<option>" + g + "</option>").join("") + '</select></div>').join("");
+    $("gRows").querySelectorAll("[data-k]").forEach(el => { el.value = rows()[el.parentElement.dataset.i][el.dataset.k]; });
+    total();
+  }
+  $("gRows").addEventListener("input", e => { const el = e.target; rows()[el.parentElement.dataset.i][el.dataset.k] = el.value; total(); });
+  $("gSem").addEventListener("change", paint);
+  $("gAdd").addEventListener("click", () => { rows().push(blank()); paint(); });
+  $("gClear").addEventListener("click", () => { if (confirm("Clear this semester?")) { delete data[$("gSem").value]; paint(); } });
+  paint();
 })();
 </script>
 
@@ -514,7 +576,8 @@ function paintProgress(total){
   };
 }
 async function saveProgress(patch){
-  await updateDoc(doc(db, "enrollments", me.uid + "_" + current.id), { ...patch, updatedAt: serverTimestamp() });
+  const write = updateDoc(doc(db, "enrollments", me.uid + "_" + current.id), { ...patch, updatedAt: serverTimestamp() });
+  if (navigator.onLine) await write; else write.catch(console.error);   // offline: kept on the phone, sent later
   Object.assign(curEnr, patch);
 }
 async function loadLessons(c){
@@ -604,7 +667,7 @@ async function loadLessons(c){
         b.disabled = true; b.textContent = "Loading PDF...";
         try {
           const snap = await getDocs(collection(db, "courses", c.id, "lessons", l.id, col));
-          if (snap.empty) throw new Error("PDF file not found.");
+          if (snap.empty) throw new Error(navigator.onLine ? "PDF file not found." : "Open this PDF once with internet first.");
           const parts = snap.docs.map(d => d.data()).sort((x, y) => x.i - y.i).map(d => Uint8Array.from(atob(d.data), ch => ch.charCodeAt(0)));
           const url = URL.createObjectURL(new Blob(parts, { type: "application/pdf" }));
           slot.innerHTML = '<a class="open" href="' + url + '" target="_blank" rel="noopener" download="' + esc(name) + '">Open / download PDF</a>' +
@@ -873,6 +936,7 @@ $("libGrid").addEventListener("click", async e => {
   const slot = b.parentElement; b.disabled = true; b.textContent = "Loading PDF...";
   try {
     const snap = await getDocs(collection(db, "materials", x.id, "pdf"));
+    if (snap.empty) throw new Error(navigator.onLine ? "PDF file not found." : "Open this PDF once with internet first.");
     const parts = snap.docs.map(d => d.data()).sort((p, q) => p.i - q.i).map(d => Uint8Array.from(atob(d.data), ch => ch.charCodeAt(0)));
     const url = URL.createObjectURL(new Blob(parts, { type: "application/pdf" }));
     slot.innerHTML = `<a class="open" href="${url}" target="_blank" rel="noopener" download="${esc(x.pdfName || "material.pdf")}">Open / download PDF</a>`;
@@ -936,6 +1000,7 @@ function startQuiz(q){
   $("qSubmit").onclick = async () => {
     const picks = q.questions.map((x, n) => { const el = box.querySelector(`input[name="q${n}"]:checked`); return el ? Number(el.value) : -1; });
     if (picks.includes(-1)) { $("qMsg").textContent = "Please answer every question."; return; }
+    if (!navigator.onLine) { $("qMsg").textContent = "Connect to the internet to submit."; return; }
     if (!q.allowRetry && !confirm("Submit your answers? You cannot change them afterwards.")) return;
     $("qSubmit").disabled = true;
     const total = q.questions.length, score = picks.filter((p, n) => p === q.questions[n].answer).length, pct = Math.round(score / total * 100);
@@ -1030,6 +1095,8 @@ $("authForm").addEventListener("submit", async e => {
 $("signOutBtn").addEventListener("click", () => signOut(auth));
 let me = null;
 $("tileMy").addEventListener("click", e => { if (!me) { e.preventDefault(); open("login"); } });
+const netState = () => { $("offline").hidden = navigator.onLine; };
+addEventListener("online", netState); addEventListener("offline", netState); netState();
 $("navAuth").addEventListener("click", () => { me ? signOut(auth) : open("login"); });
 onAuthStateChanged(auth, user => {
   me = user;

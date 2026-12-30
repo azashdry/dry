@@ -3,6 +3,13 @@
 // this file translates exact strings to Hausa, including text added later.
 
 const D = {
+  "CGPA Calculator": "Lissafin CGPA",
+  "Clear semester": "Goge semester",
+  "If your set has no E grade, do not select it. Confirm the result with your department.": "Idan babu maki E a tsarinku, kada ka zaɓe shi. Ka tabbatar da sakamakon a sashenku.",
+  "Saved on this phone only. CGPA uses every semester you have filled in.": "Ana ajiyewa a wannan waya kawai. CGPA yana haɗa dukkan semester ɗin da ka cike.",
+  "Course": "Kwas", "Units": "Units", "Grade": "Maki",
+  "You are offline. Showing saved content.": "Babu intanet. Ana nuna abin da aka ajiye.",
+  "Connect to the internet to submit.": "Ka kunna data kafin ka aika.",
   // ---- shared / site ----
   "Sign in": "Shiga", "Sign out": "Fita", "Sign up": "Yi rajista", "Log in": "Shiga",
   "Start learning free": "Fara koyo kyauta",
